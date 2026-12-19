@@ -7,7 +7,8 @@ serial port (`/t1`) of a PicoCalc running [pico-os9](https://github.com/BlairLed
 
 ## Build and run
 
-The Command Line Tools are enough; Xcode is not needed.
+The app needs macOS 14 or later. To build it, the Command Line Tools with Swift 6 are enough;
+Xcode is not needed.
 
 ```sh
 tools/make-app.sh --open     # builds build/OS-9 Terminal.app, and opens it
@@ -20,10 +21,12 @@ GitHub runs `tools/test.sh --sim` on every pull request, with the pico-os9 commi
 
 On the PicoCalc, start a shell with `shell i=/t1&`, or at boot with `t1_shell=on` in
 `/os9/os9.ini`. In the app choose the port, click **Connect** and press Return for the prompt.
+If the cable comes out or the PicoCalc is switched off, the app connects again when the port
+comes back. **Help > OS-9 Terminal Help** has what you need while using it.
 
 Without a PicoCalc, `tools/os9-sim.sh` runs pico-os9's kernel on the Mac, with its `/t1` at
 `/tmp/os9-t1`: choose **Other Device…** and type that. It needs a pico-os9 checkout beside
-this one, which it only reads.
+this one, which it only reads, with the disks that its `tools/fetch-os9.sh` fetches.
 
 Checked on a PicoCalc on 2026-12-18, at 115200: the shell, `ded`, Ctrl+E, a 13,392-byte
 paste that arrived whole, the cable pulled out and put back, and the PicoCalc switched off and
@@ -39,17 +42,21 @@ on. Other speeds have only been tried on a pseudo-terminal.
 | Ctrl+C, Ctrl+E | interrupt, quit. Shift+Escape is quit too, as on the PicoCalc |
 | Ctrl+A, Ctrl+W | the last line again; pause output |
 | Option | the CoCo 3's Alt (bit 7), unless your keyboard needs it to type an ASCII character |
+| Page Up, Page Down, Home, End | Shift with the up, down, left and right arrows, as on the PicoCalc |
 | F1, F2 | `$B1`, `$B2` |
 
 In Shell+ the up arrow shows an earlier line, and Ctrl+A takes it. macOS keeps Ctrl with an
 arrow for Mission Control, unless that is turned off in System Settings.
 
-## Scrolling back
+## Scrolling back and copying
 
 The last 10,000 lines that scrolled off the top are kept, until the app quits. Scroll with the
 trackpad or wheel, or with ⌘ and Page Up, Page Down, Home or End (on a laptop, Fn+⌘ and an
 arrow). The view stays where you put it while more output comes, and typing goes back to the
-end. Select All takes the history too, and **View > Clear History** empties it.
+end. **View > Clear History** empties it.
+
+Drag to select, double-click for a word or path, or triple-click for a line. Dragging past the
+top or bottom scrolls, and Select All takes the history too.
 
 What a program clears or draws over did not scroll off, and is not kept. A full-screen program
 that scrolls the whole screen adds lines, like any other.
@@ -60,7 +67,8 @@ that scrolls the whole screen adds lines, like any other.
 program has read, after which bytes are dropped. So a paste goes a line at a time, each when
 OS-9 has echoed the one before. If no echo comes for 5 seconds the app asks: a program that
 echoes nothing has to be sent to blind. A paste of up to 120 bytes goes at once. Tabs become
-spaces, since `$09` is a cursor key, and other control characters are left out.
+spaces, since `$09` is a cursor key, and other control characters are left out. `uemacs` does
+not echo in a way the app can follow, so a longer paste into it waits and then asks.
 
 ## Which programs send display codes to /t1
 
@@ -87,8 +95,9 @@ These were started, and not used at length. `tools/os9-sim.sh -- --log FILE` lis
   Graphics windows (types 5-8) are text screens of the same size, and drawing is ignored.
 - Colours are `/term`'s, from 0 black to 15 white. **View > Colour Set** has the CoCo 3's
   instead, where 0 is white and 2 is black, for programs that send a colour number and
-  expect those. A program that opens a window with `DWSet` gets the colours of the type it
-  asks for, whichever is chosen: the CoCo 3's for 1, 2 and 5-8, as on `/term`.
+  expect those, and **View > Starting Colours** has white on blue. A program that opens a
+  window with `DWSet` gets the colours of the type it asks for, whichever is chosen: the
+  CoCo 3's for 1, 2 and 5-8, as on `/term`.
 - `dump` is for binary files: sent raw, as `dmem` does, they are codes like any others.
   **Reset Screen** (⌘R) puts things right.
 

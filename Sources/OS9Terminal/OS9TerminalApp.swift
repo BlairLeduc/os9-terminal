@@ -6,16 +6,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular) // for `swift run`, which has no bundle
         NSApp.activate()
+        NotificationCenter.default.addObserver(self, selector: #selector(windowWillClose),
+                                               name: NSWindow.willCloseNotification, object: nil)
+    }
+    /// Closing the terminal quits with Help still open too: nothing would bring it back.
+    @objc private func windowWillClose(_ notification: Notification) {
+        guard (notification.object as? NSWindow)?.identifier?.rawValue == OS9TerminalApp.terminal else { return }
+        DispatchQueue.main.async { NSApp.terminate(nil) }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 }
 
 @main struct OS9TerminalApp: App {
+    static let terminal = "terminal"
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @StateObject private var model = TerminalModel()
 
     var body: some Scene {
-        Window("OS-9 Terminal", id: "terminal") {
+        Window("OS-9 Terminal", id: Self.terminal) {
             ContentView(model: model)
                 .onAppear { if model.connectsAtLaunch, !model.port.isEmpty { model.connect() } }
         }
@@ -43,7 +51,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     Text("White on Blue").tag(true)
                 }
             }
+            CommandGroup(replacing: .help) { HelpButton() }
         }
+
+        Window("OS-9 Terminal Help", id: HelpButton.window) { HelpView() }
+            .defaultSize(width: 640, height: 700)
+            .commandsRemoved() // or the Window menu has it too
     }
 }
 
