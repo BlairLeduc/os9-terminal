@@ -25,6 +25,12 @@ final class PseudoTerminal: @unchecked Sendable {
         return count > 0 ? Array(buffer[0..<count]) : []
     }
 
+    /// Whether a program has the Mac's end open. Only once one has, and with nothing unread.
+    var isInUse: Bool {
+        var byte: UInt8 = 0
+        return read(far, &byte, 1) != 0
+    }
+
     func unplug() {
         if far >= 0 { Darwin.close(far) }
         far = -1

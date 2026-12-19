@@ -30,6 +30,7 @@ public final class SerialConnection: @unchecked Sendable {
     private let lock = NSLock() // for these two
     private var pending: [UInt8] = []
     private var isClosing = false
+    private let running = DispatchGroup() // left when the port is closed
 
     /// Opens the port for this program alone. Events come on another thread.
     public init(path: String, speed: Int, onEvent: @escaping @Sendable (Event) -> Void) throws {
@@ -58,6 +59,7 @@ public final class SerialConnection: @unchecked Sendable {
         self.fd = fd
         device = Self.device(at: path)
         self.onEvent = onEvent
+        running.enter()
         Thread { self.run() }.start()
     }
 
@@ -66,10 +68,13 @@ public final class SerialConnection: @unchecked Sendable {
         poke()
     }
 
-    /// Bytes given to `write` that the port has not taken are lost.
+    /// Bytes given to `write` that the port has not taken are lost. The port is closed on
+    /// return, and so can be opened again, unless its driver takes longer than anyone should
+    /// wait for.
     public func close() {
         lock.withLock { isClosing = true }
         poke()
+        _ = running.wait(timeout: .now() + 0.5)
     }
 
     public func setSpeed(_ speed: Int) throws {
@@ -110,12 +115,15 @@ public final class SerialConnection: @unchecked Sendable {
             Darwin.close(wake.read)
             Darwin.close(wake.write)
         }
+        running.leave()
         onEvent(.closed(reason: reason))
     }
 
     /// Until the port goes, with the reason, or `close`, with none.
     private func loop() -> String? {
         var buffer = [UInt8](repeating: 0, count: 4096)
+        let clock = ContinuousClock()
+        var nextLook = clock.now + .seconds(1)
         while true {
             let (closing, waiting) = lock.withLock { (isClosing, !pending.isEmpty) }
             if closing { return nil }
@@ -125,7 +133,10 @@ public final class SerialConnection: @unchecked Sendable {
             let ready = select(max(fd, wake.read) + 1, &readable.set, &writable.set, nil, &timeout)
             if ready < 0, errno != EINTR { return String(cString: strerror(errno)) }
             // A driver may say nothing when its device is pulled out, but the name goes.
-            if ready == 0, Self.device(at: path) != device { return "The port has gone" }
+            if clock.now >= nextLook {
+                if Self.device(at: path) != device { return "The port has gone" }
+                nextLook = clock.now + .seconds(1)
+            }
             if ready <= 0 { continue }
 
             if readable.has(wake.read) { while read(wake.read, &buffer, buffer.count) > 0 {} }
