@@ -17,6 +17,8 @@ if [ "${1:-}" = --sim ]; then
     trap 'kill "$sim" 2>/dev/null || true; rm -f "$OS9_SIM"' EXIT
     for _ in $(seq 100); do [ -e "$OS9_SIM" ] && break; sleep 0.2; done
     [ -e "$OS9_SIM" ] || { echo "test.sh: the simulator did not start" >&2; cat "$log" >&2; exit 1; }
+else
+    unset OS9_SIM
 fi
 swift test
 if [ -n "${OS9_SIM:-}" ] && grep "bytes lost" "$log"; then

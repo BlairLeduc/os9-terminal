@@ -98,6 +98,7 @@ import SerialLink
 
     private func stateChanged(_ new: SerialLink.State) {
         state = new
+        problem = nil // it was about the state before
         screen.dropHalfCode()
         if !isConnected { cancelPaste() }
         onScreenChange()

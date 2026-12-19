@@ -22,6 +22,10 @@ import Foundation
     private let retryInterval: Duration
 
     public init(retryInterval: Duration = .seconds(1)) { self.retryInterval = retryInterval }
+    deinit {
+        retry?.cancel()
+        connection?.close() // its thread keeps it alive otherwise
+    }
 
     public func connect(path: String, speed: Int) throws {
         disconnect()
@@ -40,8 +44,8 @@ import Foundation
 
     /// For the port as it is, and for when it comes back.
     public func setSpeed(_ speed: Int) throws {
-        try connection?.setSpeed(speed)
         self.speed = speed
+        try connection?.setSpeed(speed)
     }
 
     public func send(_ bytes: [UInt8]) { connection?.write(bytes) }

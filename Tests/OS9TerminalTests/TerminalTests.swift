@@ -79,6 +79,91 @@ import Testing
         try await until("focus") { window.firstResponder is TerminalView }
     }
 
+    /// A model on a pseudo-terminal, and the PicoCalc's end of it.
+    private func connected(patience: TimeInterval = 5) throws -> (TerminalModel, FileHandle) {
+        var far: Int32 = -1, near: Int32 = -1
+        var name = [CChar](repeating: 0, count: 1024)
+        try #require(openpty(&far, &near, &name, nil, nil) == 0)
+        close(near)
+        _ = fcntl(far, F_SETFL, O_NONBLOCK)
+        let defaults = settings()
+        defaults.set(String(decoding: name.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self), forKey: "port")
+        let model = TerminalModel(defaults: defaults, patience: patience)
+        model.connect()
+        try #require(model.isConnected)
+        return (model, FileHandle(fileDescriptor: far, closeOnDealloc: true))
+    }
+
+    private func read(_ far: FileHandle) -> String {
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        let count = Darwin.read(far.fileDescriptor, &buffer, buffer.count)
+        return String(decoding: buffer.prefix(max(0, count)), as: UTF8.self)
+    }
+
+    @Test func pasteWithNoEcho() async throws {
+        let (model, far) = try connected(patience: 0.1)
+        defer { model.disconnect() }
+        let line = String(repeating: "x", count: 100), text = "\(line)1\n\(line)2\n\(line)3\n"
+        var got = ""
+        model.paste(text)
+        try await until("stuck") { got += read(far); return model.pasteIsStuck }
+        #expect(got == "\(line)1\r" && model.paste != nil)
+        model.pasteWithoutEcho()
+        try await until("sent") { got += read(far); return got.count == text.count }
+        #expect(got == text.replacingOccurrences(of: "\n", with: "\r"))
+        #expect(model.paste == nil && !model.pasteIsStuck)
+
+        // What stops a program stops its paste, and so does disconnecting.
+        for byte in [KeyMap.interrupt, KeyMap.quit] {
+            model.paste(text)
+            #expect(model.paste != nil)
+            model.type(byte)
+            #expect(model.paste == nil)
+        }
+        model.paste(text)
+        model.disconnect()
+        #expect(model.paste == nil && !model.isConnected)
+    }
+
+    @Test func selectionGoesWhenTheScreenChangesUnderIt() async throws {
+        let (model, far) = try connected()
+        defer { model.disconnect() }
+        let view = TerminalView(model: model)
+        view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        func click(_ count: Int) -> NSEvent {
+            NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 450, y: 300), modifierFlags: [], timestamp: 0,
+                               windowNumber: 0, context: nil, eventNumber: 0, clickCount: count, pressure: 1)!
+        }
+        let copy = NSMenuItem(title: "", action: #selector(TerminalView.copy(_:)), keyEquivalent: "")
+        #expect(!view.validateMenuItem(copy))
+        view.mouseDown(with: click(3)) // a blank line, all 80 columns
+        #expect(view.validateMenuItem(copy))
+
+        far.write(Data("elsewhere".utf8))
+        try await until("text") { model.screen[8, 0].character == "e" }
+        #expect(view.validateMenuItem(copy))
+        far.write(Data([0x1B, 0x20, 1, 0, 0, 40, 24, 0, 2, 2]))
+        try await until("40 columns") { model.screen.columns == 40 }
+        #expect(!view.validateMenuItem(copy))
+
+        view.selectAll(nil)
+        #expect(view.validateMenuItem(copy))
+        far.write(Data("x".utf8))
+        try await until("x") { model.screen[0, 0].character == "x" }
+        #expect(!view.validateMenuItem(copy))
+    }
+
+    @Test func aProblemGoesWithTheStateItWasAbout() throws {
+        let (model, far) = try connected()
+        defer { withExtendedLifetime(far) {} }
+        model.problem = "Setting 9600 baud: no"
+        model.disconnect()
+        #expect(model.problem == nil)
+        model.port = "/dev/cu.no-such-port"
+        model.connect()
+        #expect(model.problem != nil)
+    }
+
     /// Against the simulated PicoCalc, when there is one: `tools/test.sh --sim` runs it.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["OS9_SIM"] != nil), .timeLimit(.minutes(3)))
     func realShell() async throws {

@@ -96,6 +96,56 @@ import Testing
         log.link.disconnect()
     }
 
+    /// The same, with no second in which nothing is sent. Not from the main thread, which
+    /// other tests may hold up for that long.
+    @Test func theNameGoingWhileTyping() async throws {
+        let name = FileManager.default.temporaryDirectory.appendingPathComponent("t1-\(UUID())").path
+        let pty = PseudoTerminal(), gone = DispatchSemaphore(value: 0)
+        symlink(pty.path, name)
+        let connection = try SerialConnection(path: name, speed: 115200) {
+            if case .closed = $0 { gone.signal() }
+        }
+        unlink(name)
+        let noticed = await withCheckedContinuation { done in
+            Thread {
+                for _ in 0..<40 {
+                    connection.write([0x0D])
+                    if gone.wait(timeout: .now() + 0.1) == .success { return done.resume(returning: true) }
+                }
+                done.resume(returning: false)
+            }.start()
+        }
+        #expect(noticed)
+        connection.close()
+    }
+
+    /// Or connecting again at once would find the port in use.
+    @Test func closedOnReturn() throws {
+        let pty = PseudoTerminal(), log = Log()
+        for _ in 0..<5 {
+            try log.link.connect(path: pty.path, speed: 115200)
+            #expect(pty.isInUse)
+            log.link.disconnect()
+            #expect(!pty.isInUse)
+        }
+    }
+
+    @Test func closedWithTheLink() throws {
+        let pty = PseudoTerminal()
+        var link: SerialLink? = SerialLink()
+        try link?.connect(path: pty.path, speed: 115200)
+        #expect(pty.isInUse)
+        link = nil
+        #expect(!pty.isInUse)
+    }
+
+    @Test func bothNames() {
+        for path in ["/dev/cu.usbserial-1", "/dev/tty.usbserial-1"] {
+            #expect(SerialPort.twins(of: path) == ["/dev/cu.usbserial-1", "/dev/tty.usbserial-1"])
+        }
+        #expect(SerialPort.twins(of: "/dev/ttys001") == ["/dev/ttys001"])
+    }
+
     @Test func speeds() throws {
         let pty = PseudoTerminal(), log = Log()
         try log.link.connect(path: pty.path, speed: 115200)

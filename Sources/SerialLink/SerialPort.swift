@@ -35,12 +35,17 @@ public struct SerialPort: Hashable, Sendable, Identifiable {
         return ports.sorted { ($0.mayBePicoCalc ? 0 : 1, $0.path) < ($1.mayBePicoCalc ? 0 : 1, $1.path) }
     }
 
+    /// A serial device has two names, and a program may have it open by either.
+    static func twins(of path: String) -> Set<String> {
+        [path, path.replacingOccurrences(of: "/dev/cu.", with: "/dev/tty."),
+         path.replacingOccurrences(of: "/dev/tty.", with: "/dev/cu.")]
+    }
+
     /// Other programs of yours that have the device open, as `uart-log.sh` may. Two
     /// programs that read one port get some of the bytes each.
     public static func users(of path: String) -> [String] {
-        let twins = [path, path.replacingOccurrences(of: "/dev/cu.", with: "/dev/tty.")]
         var names: [String] = []
-        for path in Set(twins) where access(path, F_OK) == 0 {
+        for path in twins(of: path) where access(path, F_OK) == 0 {
             var pids = [pid_t](repeating: 0, count: 256)
             let bytes = proc_listpidspath(UInt32(PROC_ALL_PIDS), 0, path, 0, &pids,
                                           Int32(pids.count * MemoryLayout<pid_t>.size))

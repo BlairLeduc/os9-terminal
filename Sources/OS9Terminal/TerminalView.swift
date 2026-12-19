@@ -167,9 +167,10 @@ final class TerminalView: NSView, NSMenuItemValidation {
     private typealias Span = (start: (x: Int, y: Int), end: (x: Int, y: Int))
     private var wholeScreen: Span { ((0, 0), (model.screen.columns - 1, model.screen.rows - 1)) }
 
-    private func text(of span: Span) -> String {
+    /// nil if the screen no longer reaches that far.
+    private func text(of span: Span) -> String? {
         guard max(span.start.x, span.end.x) < model.screen.columns,
-              max(span.start.y, span.end.y) < model.screen.rows else { return "" }
+              max(span.start.y, span.end.y) < model.screen.rows else { return nil }
         return model.screen.text(from: span.start, to: span.end)
     }
 
@@ -181,7 +182,7 @@ final class TerminalView: NSView, NSMenuItemValidation {
 
     private func select(_ span: Span?) {
         selection = span
-        selectedText = span.map(text) ?? ""
+        selectedText = span.flatMap(text) ?? ""
         needsDisplay = true
     }
 

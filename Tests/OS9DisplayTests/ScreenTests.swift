@@ -116,6 +116,29 @@ import Testing
         #expect(s.palette[0] == black && s.palette[15] == white)
     }
 
+    @Test func sizeGoesWithTheScreenType() {
+        let sizes: [(types: [UInt8], columns: UInt8, rows: UInt8)] = [
+            ([1], 40, 24), ([2], 80, 24), ([6, 8], 40, 25), ([5, 7], 80, 25),
+            ([0x10, 0x14, 0x15, 0x16], 40, 32), ([0x11], 53, 32), ([0x12], 64, 32), ([0x13], 80, 32),
+        ]
+        for size in sizes {
+            for type in size.types {
+                func window(_ columns: UInt8, _ rows: UInt8) -> Screen {
+                    screen([0x1B, 0x20, type, 0, 0, columns, rows, 1, 2, 2])
+                }
+                let s = window(size.columns, size.rows)
+                #expect(s.columns == size.columns && s.rows == size.rows, "type \(type)")
+                #expect(s.workingArea.height == size.rows, "type \(type)")
+                // One too large is refused, and the screen stays as it was.
+                #expect(window(size.columns + 1, size.rows).rows == 24, "type \(type)")
+                #expect(window(size.columns, size.rows + 2).palette[0] == RGB(0, 0, 0), "type \(type)")
+            }
+        }
+        // 25 rows on a text screen are taken for 24, as pico-os9 does.
+        let s = screen([0x1B, 0x20, 2, 0, 0, 80, 25, 1, 2, 2])
+        #expect(s.rows == 24 && s.workingArea.height == 24 && s.palette[2] == RGB(0, 0, 0))
+    }
+
     @Test func cocoColorSet() {
         for isBlue in [false, true] {
             var s = Screen(colors: .init(.coco3, isBlue: isBlue))
