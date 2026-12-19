@@ -9,7 +9,8 @@ cd "$root"
 swift build -c release --product OS9Terminal
 app="build/OS-9 Terminal.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp assets/AppIcon.icns "$app/Contents/Resources/"
 cp "$(swift build -c release --show-bin-path)/OS9Terminal" "$app/Contents/MacOS/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -18,6 +19,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key><string>OS-9 Terminal</string>
     <key>CFBundleIdentifier</key><string>local.os9-terminal</string>
     <key>CFBundleExecutable</key><string>OS9Terminal</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1</string>
     <key>CFBundleVersion</key><string>1</string>
