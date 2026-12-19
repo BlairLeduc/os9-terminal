@@ -332,6 +332,23 @@ import Testing
             try await until("the last line", seconds: 10) { lines().contains("all of it") && atPrompt() }
         }
 
+        // Lines longer than the 128 characters `build` reads at once, which it prompts in the
+        // middle of. (One of just 128 ends it, since a blank line is left.)
+        model.reset()
+        model.clearHistory()
+        let long = [90, 126, 127, 129, 140, 250, 255, 257, 400, 700].map { n in
+            String((0..<200).map { "\(n)-\($0)." }.joined().prefix(n))
+        }
+        model.paste("build /r0/long\n" + long.joined(separator: "\n") + "\n\n")
+        try await until("long lines", seconds: 30) { model.paste == nil }
+        try await until("build finished", atPrompt)
+        model.reset()
+        type("list /r0/long\n")
+        try await until("list", seconds: 10) { model.screen.historyCount > 0 && atPrompt() }
+        let listed = model.screen.text(from: (0, -model.screen.historyCount), to: (79, 23))
+            .filter { $0 != "\n" }
+        #expect(listed.contains(long.joined()))
+
         // Escape is end of file, which ends the shell. Another starts in the simulator.
         model.reset()
         view.keyDown(with: key(53, "\u{1B}"))
