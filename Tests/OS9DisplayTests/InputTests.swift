@@ -1,0 +1,72 @@
+import Testing
+@testable import OS9Display
+
+@Suite struct KeyMapTests {
+    /// The codes are those `test_os9_keymap` in pico-os9 checks.
+    @Test func keys() {
+        let keys: [(Key, Modifiers, UInt8?)] = [
+            (.enter, [], 0x0D), (.backspace, [], 0x08), (.tab, [], 0x09), (.forwardDelete, [], 0x7F),
+            (.left, [], 0x08), (.right, [], 0x09), (.up, [], 0x0C), (.down, [], 0x0A),
+            (.left, .shift, 0x18), (.right, .shift, 0x19), (.up, .shift, 0x1C), (.down, .shift, 0x1A),
+            (.left, .control, 0x10), (.right, .control, 0x11), (.up, .control, 0x13), (.down, .control, 0x12),
+            (.escape, [], 0x1B), (.escape, .shift, 0x05), (.escape, [.shift, .control], 0x1B),
+            (.character("c"), .control, 0x03), (.character("e"), .control, 0x05),
+            (.character("C"), [.control, .shift], 0x03), (.character("["), .control, 0x1B),
+            (.character("@"), .control, 0x00), (.character("_"), .control, 0x1F),
+            (.character("a"), [], 0x61), (.character("~"), [], 0x7E), (.character("é"), [], nil),
+            (.f1, [], 0xB1), (.f2, .shift, 0xB4), (.f1, .control, 0xB5),
+            (.character("S"), .alt, 0xF3), (.character("1"), .alt, 0xB1), (.up, .alt, 0x8C),
+            (.character("c"), [.control, .alt], 0x83), (.escape, .alt, nil),
+        ]
+        for (key, modifiers, byte) in keys { #expect(KeyMap.byte(for: key, modifiers) == byte, "\(key)") }
+    }
+}
+
+@Suite struct PasteTests {
+    @Test func bytes() {
+        #expect(PasteFeeder.bytes(of: "a\r\nb\nc\rd") == Array("a\rb\rc\rd".utf8))
+        #expect(PasteFeeder.bytes(of: "a\tb") == Array("a       b".utf8))
+        #expect(PasteFeeder.bytes(of: "“it’s” é €\u{1B}\u{5}") == Array("\"it's\" e ?".utf8))
+        #expect(PasteFeeder("\u{1B}") == nil)
+    }
+
+    /// A program on the end of SCF's 256-byte buffer, which reads a line only now and then.
+    @Test(arguments: [false, true]) func neverOverruns(upperCase: Bool) throws {
+        let text = (1...300).map { i in
+            i % 7 == 0 ? "" : i % 50 == 0 ? String(repeating: "long \(i) ", count: 60) : "echo line \(i)"
+        }.joined(separator: "\n") + String(repeating: "\n", count: 300) + "end\n"
+        var feeder = try #require(PasteFeeder(text))
+        var buffer = feeder.start(), read: [UInt8] = [], turns = 0
+        while !buffer.isEmpty || !feeder.isFinished {
+            #expect(buffer.count <= 256)
+            turns += 1
+            try #require(turns < 10_000, "stuck after \(read.count) bytes")
+            // The program before has its say, and only then is the next line read and echoed.
+            for c in Array("some output\r{t1|02}/dd:".utf8) { buffer += feeder.received(c) }
+            while let c = buffer.first {
+                buffer.removeFirst()
+                read.append(c)
+                buffer += feeder.received(upperCase && c >= 0x61 ? c - 0x20 : c)
+                if c == 0x0D { break }
+            }
+        }
+        #expect(read == PasteFeeder.bytes(of: text))
+    }
+
+    @Test func waitsForTheEcho() throws {
+        let first = String(repeating: "x", count: 119)
+        var feeder = try #require(PasteFeeder(first + "\nsecond\nthird"))
+        #expect(feeder.start() == Array((first + "\r").utf8))
+        for c in "something else".utf8 { #expect(feeder.received(c).isEmpty) }
+        #expect(!feeder.isFinished)
+        #expect(feeder.skipEcho() == Array("second\r".utf8))
+        #expect(feeder.skipEcho() == Array("third".utf8))
+        #expect(feeder.isFinished && feeder.progress == 1)
+    }
+
+    @Test func shortPastesGoAtOnce() throws {
+        var feeder = try #require(PasteFeeder("one\ntwo\n"))
+        #expect(feeder.start() == Array("one\rtwo\r".utf8))
+        #expect(feeder.isFinished)
+    }
+}

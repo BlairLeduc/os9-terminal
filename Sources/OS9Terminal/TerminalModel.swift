@@ -1,0 +1,162 @@
+import AppKit
+import OS9Display
+import SerialLink
+
+/// The terminal: a serial link, the screen it draws on, and a paste on its way.
+@MainActor final class TerminalModel: ObservableObject {
+    @Published private(set) var ports: [SerialPort] = []
+    @Published private(set) var state = SerialLink.State.disconnected
+    /// The paste being sent, if there is one.
+    @Published private(set) var paste: PasteFeeder?
+    @Published private(set) var pasteIsStuck = false
+    @Published var problem: String?
+    /// Nothing has come since connecting.
+    @Published private(set) var isSilent = true
+
+    /// The Other Device window's. They are not `@State` in the view because that is a macro
+    /// from the macOS 27 SDK on, and only Xcode has the plugin for it.
+    @Published var isAskingForPath = false
+    @Published var typedPath = ""
+
+    @Published var port: String { didSet { defaults.set(port, forKey: "port") } }
+    @Published var speed: Int {
+        didSet {
+            defaults.set(speed, forKey: "speed")
+            do { try link.setSpeed(speed) } catch { problem = error.localizedDescription }
+        }
+    }
+    @Published var connectsAtLaunch: Bool { didSet { defaults.set(connectsAtLaunch, forKey: "connectAtLaunch") } }
+    @Published var isBlue: Bool {
+        didSet {
+            defaults.set(isBlue, forKey: "whiteOnBlue")
+            screen.startColors = isBlue ? .whiteOnBlue : .whiteOnBlack
+            reset()
+        }
+    }
+
+    private(set) var screen: Screen
+    /// For the view, after the screen has changed.
+    var onScreenChange: () -> Void = {}
+
+    private let link: SerialLink
+    private let defaults: UserDefaults
+    private var portWatch: Timer?
+    private var pasteWatch: Timer?
+    private var lastEcho = Date()
+    private var pasteIgnoresEcho = false
+    /// How long with no echo until the paste asks what to do.
+    private let patience: TimeInterval
+
+    init(defaults: UserDefaults = .standard, link: SerialLink = SerialLink(), patience: TimeInterval = 5) {
+        self.defaults = defaults
+        self.link = link
+        self.patience = patience
+        port = defaults.string(forKey: "port") ?? ""
+        speed = defaults.object(forKey: "speed") == nil ? 115200 : defaults.integer(forKey: "speed")
+        connectsAtLaunch = defaults.bool(forKey: "connectAtLaunch")
+        isBlue = defaults.bool(forKey: "whiteOnBlue")
+        screen = Screen(colors: defaults.bool(forKey: "whiteOnBlue") ? .whiteOnBlue : .whiteOnBlack)
+        if !SerialConnection.speeds.contains(speed) { speed = 115200 }
+
+        link.onState = { [weak self] in self?.stateChanged($0) }
+        link.onReceive = { [weak self] in self?.received($0) }
+        refreshPorts()
+        portWatch = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshPorts() }
+        }
+    }
+
+    // MARK: Connecting
+
+    var isConnected: Bool { if case .connected = state { true } else { false } }
+
+    private func refreshPorts() {
+        let now = SerialPort.all()
+        if now != ports { ports = now }
+        if port.isEmpty, let likely = now.first(where: \.mayBePicoCalc) { port = likely.path }
+    }
+
+    func connect() {
+        problem = nil
+        do {
+            try link.connect(path: port, speed: speed)
+            reset()
+            isSilent = true
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    func disconnect() { link.disconnect() }
+
+    private func stateChanged(_ new: SerialLink.State) {
+        state = new
+        screen.dropHalfCode()
+        if !isConnected { cancelPaste() }
+        onScreenChange()
+    }
+
+    func reset() {
+        screen.reset()
+        onScreenChange()
+    }
+
+    private func received(_ bytes: [UInt8]) {
+        let bells = screen.bells
+        var next: [UInt8] = [], feeder = paste
+        screen.feed(bytes) { next += feeder?.received($0) ?? [] }
+        if feeder != nil { paste = feeder }
+        if screen.bells != bells { NSSound.beep() }
+        if isSilent { isSilent = false }
+        if !next.isEmpty { pasted(next) }
+        onScreenChange()
+    }
+
+    // MARK: Sending
+
+    func type(_ byte: UInt8) {
+        guard isConnected else { return NSSound.beep() }
+        // A signal is meant for what the paste goes to as well.
+        if byte == KeyMap.interrupt || byte == KeyMap.quit { cancelPaste() }
+        link.send([byte])
+    }
+
+    func paste(_ text: String) {
+        guard isConnected, paste == nil, var feeder = PasteFeeder(text) else { return NSSound.beep() }
+        let first = feeder.start()
+        paste = feeder
+        pasteIgnoresEcho = false
+        pasteWatch = .scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.watchPaste() }
+        }
+        pasted(first)
+    }
+
+    private func pasted(_ bytes: [UInt8]) {
+        link.send(bytes)
+        lastEcho = Date()
+        pasteIsStuck = false
+        if paste?.isFinished == true { cancelPaste() }
+    }
+
+    private func watchPaste() {
+        if pasteIgnoresEcho, let next = paste?.skipEcho() {
+            pasted(next)
+        } else {
+            pasteIsStuck = Date().timeIntervalSince(lastEcho) > patience
+        }
+    }
+
+    /// Give up on the echo, and send a piece each second.
+    func pasteWithoutEcho() {
+        pasteIgnoresEcho = true
+        watchPaste()
+    }
+
+    func cancelPaste() {
+        pasteWatch?.invalidate()
+        pasteWatch = nil
+        paste = nil
+        pasteIsStuck = false
+    }
+}

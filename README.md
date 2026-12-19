@@ -1,5 +1,87 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# os9-terminal
+# OS-9 Terminal
 
-Created in [T3 Code](https://t3.codes).
+A macOS terminal that understands OS-9 (NitrOS-9 Level 2) display codes, for a shell on the
+serial port (`/t1`) of a PicoCalc running [pico-os9](../pico-os9). Text only, so far.
+
+## Build and run
+
+The Command Line Tools are enough; Xcode is not needed.
+
+```sh
+tools/make-app.sh --open     # builds build/OS-9 Terminal.app, and opens it
+tools/test.sh                # tests; no hardware needed
+tools/test.sh --sim          # also drives the app with a real NitrOS-9 shell
+```
+
+On the PicoCalc, start a shell with `shell i=/t1&`, or at boot with `t1_shell=on` in
+`/os9/os9.ini`. In the app choose the port, click **Connect** and press Return for the prompt.
+
+Without a PicoCalc, `tools/os9-sim.sh` runs pico-os9's kernel on the Mac, with its `/t1` at
+`/tmp/os9-t1`: choose **Other Device…** and type that. It needs a pico-os9 checkout beside
+this one, which it only reads.
+
+Checked on a PicoCalc on 2026-12-18, at 115200: the shell, `ded`, Ctrl+E, a 13,392-byte
+paste that arrived whole, the cable pulled out and put back, and the PicoCalc switched off and
+on. Other speeds have only been tried on a pseudo-terminal.
+
+## Keys
+
+| Mac | OS-9 |
+|---|---|
+| Return, Tab, arrows | `$0D`, `$09`, `$0C` up, `$0A` down, `$08` left, `$09` right; Shift and Ctrl as on a CoCo 3 |
+| Delete, left arrow | `$08`, which deletes |
+| Escape | `$1B`, end of file. **At a prompt it ends the shell**, as on any OS-9 |
+| Ctrl+C, Ctrl+E | interrupt, quit. Shift+Escape is quit too, as on the PicoCalc |
+| Ctrl+A, Ctrl+W | the last line again; pause output |
+| Option | the CoCo 3's Alt (bit 7), unless your keyboard needs it to type an ASCII character |
+| F1, F2 | `$B1`, `$B2` |
+
+In Shell+ the up arrow shows an earlier line, and Ctrl+A takes it. macOS keeps Ctrl with an
+arrow for Mission Control, unless that is turned off in System Settings.
+
+## Pasting
+
+`/t1` has no flow control. Its driver holds 512 bytes, and SCF behind it only 256 that no
+program has read, after which bytes are dropped. So a paste goes a line at a time, each when
+OS-9 has echoed the one before. If no echo comes for 5 seconds the app asks: a program that
+echoes nothing has to be sent to blind. A paste of up to 120 bytes goes at once. Tabs become
+spaces, since `$09` is a cursor key, and other control characters are left out.
+
+## Which programs send display codes to /t1
+
+Tried on the simulator on 2026-12-18 with the NitrOS-9 3.3.0 and EOU 1.0.1 disks. `/t1`
+answers `SS.ScSiz` (80x24) and SCF's own calls, and refuses every call that only a window
+answers. Programs do one of these:
+
+| | Programs |
+|---|---|
+| Full screen, as in a window | `ded`, `scred`, `uemacs`, `vim` (T/S Edit), `csled` in colour, `browse` with overlays, `trek`, `battleship` |
+| Open a graphics window, and their text shows | `ed` 3.1, `chess` |
+| Send a few codes | `basic09`, `fcolor`, `bcolor`, `border`, `sttr1`, `blackjack`, `minted` |
+| Plain text | the shell, `dir`, `procs`, `mdir`, `mfree`, `pmap`, `smap`, `tmode`, `help`, `edit`, `list` |
+| Stop, having asked for a window (`SS.ScTyp` `$93`, `SS.FBRgs` `$96`, `SS.WnSet` `$86`) | `ved`, `bedit`, `sled`, `vu`, `md`, `klondike`, `solitaire`, `yahtzee`, `cyrus`, `montype` |
+| Start, but are no use here | `gshell`, `tsedit` |
+
+These were started, and not used at length. `tools/os9-sim.sh -- --log FILE` lists the calls
+`/t1` refuses, for trying others.
+
+## How it differs from a window
+
+- Nothing goes back to a program, so a code NitrOS-9 would refuse with an error does nothing.
+- `DWSet` works, and changes the number of columns; a second one needs no `DWEnd` before it.
+  Graphics windows (types 5-8) are text screens of the same size, and drawing is ignored.
+- `dump` is for binary files: sent raw, as `dmem` does, they are codes like any others.
+  **Reset Screen** (⌘R) puts things right.
+
+## The parts
+
+- `Sources/OS9Display`: the parser, the screen, the keys and paste pacing. No UI, no serial.
+- `Sources/SerialLink`: finding, opening and reopening ports, on a thread of its own.
+- `Sources/OS9Terminal`: the app.
+- `Tests/OS9DisplayTests/Recordings`: what NitrOS-9 3.3.0 drew for the same bytes, recorded
+  in XRoar by pico-os9's `tools/record-gfx.py`, and copied from there.
+
+GPL-3.0, like pico-os9, from whose `os9_win.c`, `console_fb.c`, `os9_keymap.c` and
+`host_main.c` the behaviour here comes. No third-party code or fonts.

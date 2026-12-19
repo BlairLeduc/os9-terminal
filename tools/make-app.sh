@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# make-app.sh — build "build/OS-9 Terminal.app". The Command Line Tools are enough.
+#
+#   tools/make-app.sh          # build it
+#   tools/make-app.sh --open   # and open it
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root"
+swift build -c release --product OS9Terminal
+app="build/OS-9 Terminal.app"
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS"
+cp "$(swift build -c release --show-bin-path)/OS9Terminal" "$app/Contents/MacOS/"
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleName</key><string>OS-9 Terminal</string>
+    <key>CFBundleIdentifier</key><string>local.os9-terminal</string>
+    <key>CFBundleExecutable</key><string>OS9Terminal</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSHumanReadableCopyright</key><string>GPL-3.0</string>
+</dict></plist>
+PLIST
+plutil -lint -s "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+echo "$root/$app"
+if [ "${1:-}" = --open ]; then open "$app"; fi
