@@ -5,6 +5,11 @@
 A macOS terminal that understands OS-9 (NitrOS-9 Level 2) display codes, for a shell on the
 serial port (`/t1`) of a PicoCalc running [pico-os9](https://github.com/BlairLeduc/pico-os9). Text only, so far.
 
+## Install
+
+Download the zip from [Releases](https://github.com/BlairLeduc/os9-terminal/releases), open it,
+and drag **OS-9 Terminal** to Applications. It is for Macs with Apple silicon.
+
 ## Build and run
 
 The Command Line Tools are enough; Xcode is not needed.
@@ -27,7 +32,8 @@ this one, which it only reads.
 
 Checked on a PicoCalc on 2026-12-18, at 115200: the shell, `ded`, Ctrl+E, a 13,392-byte
 paste that arrived whole, the cable pulled out and put back, and the PicoCalc switched off and
-on. Other speeds have only been tried on a pseudo-terminal.
+on. On 2026-12-19: scrolling back, and copying from the history to paste into a program. Other
+speeds have only been tried on a pseudo-terminal.
 
 ## Keys
 

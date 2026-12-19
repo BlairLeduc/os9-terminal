@@ -3,6 +3,8 @@
 #
 #   tools/make-app.sh          # build it
 #   tools/make-app.sh --open   # and open it
+#
+# SIGN_ID signs it with a certificate, as tools/release.sh does; otherwise it is for this Mac.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -10,7 +12,7 @@ swift build -c release --product OS9Terminal
 app="build/OS-9 Terminal.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp assets/AppIcon.icns "$app/Contents/Resources/"
+cp assets/AppIcon.icns LICENSE "$app/Contents/Resources/"
 cp "$(swift build -c release --show-bin-path)/OS9Terminal" "$app/Contents/MacOS/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -21,7 +23,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>OS9Terminal</string>
     <key>CFBundleIconFile</key><string>AppIcon.icns</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
@@ -30,6 +32,10 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 plutil -lint -s "$app/Contents/Info.plist"
-codesign --force --sign - "$app"
+if [ -n "${SIGN_ID:-}" ]; then
+    codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$app"
+else
+    codesign --force --sign - "$app"
+fi
 echo "$root/$app"
 if [ "${1:-}" = --open ]; then open "$app"; fi
