@@ -28,6 +28,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Button("Reset Screen") { model.reset() }.keyboardShortcut("r")
             }
             CommandGroup(before: .toolbar) {
+                Button("Scroll Page Up") { model.scroll(backPages: 1) }.keyboardShortcut(.pageUp)
+                Button("Scroll Page Down") { model.scroll(backPages: -1) }.keyboardShortcut(.pageDown)
+                Button("Scroll to Start of History") { model.scrollToStart() }.keyboardShortcut(.home)
+                Button("Scroll to End") { model.scrollToEnd() }.keyboardShortcut(.end)
+                Button("Clear History") { model.clearHistory() }
+                Divider()
                 Picker("Colour Set (Resets Screen)", selection: $model.colorSet) {
                     Text("PicoCalc /term").tag(Screen.ColorSet.picoCalc)
                     Text("CoCo 3").tag(Screen.ColorSet.coco3)

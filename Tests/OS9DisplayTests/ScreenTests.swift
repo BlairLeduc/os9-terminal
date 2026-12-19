@@ -33,6 +33,43 @@ import Testing
         #expect(line(s, 0) == "next")
     }
 
+    @Test func whatScrollsOffIsKept() {
+        func newest(_ s: Screen, _ count: Int = 1) -> String { s.text(from: (0, -count), to: (79, -1)) }
+        var s = screen(Array("one  \r\ntwo\r\n".utf8), Array(repeating: 0x0A, count: 22))
+        #expect(s.historyCount == 1 && s.scrolledOff == 1 && newest(s) == "one")
+        s.feed([0x0A])
+        #expect(newest(s, 2) == "one\ntwo")
+        #expect(s.text(from: (1, -2), to: (1, -1)) == "ne\ntw")
+
+        // With the colours it had, whatever the palette is now.
+        let white = s.palette[15]
+        s.feed([0x1B, 0x31, 15, 0])
+        #expect(s.line(-1).palette[15] == white && s.line(0).palette[15] == RGB(0, 0, 0))
+
+        // Not what an editor deletes at the top, what scrolls in an overlay or in part of the
+        // width, or what is cleared.
+        let feeds = [UInt8](repeating: 0x0A, count: 30)
+        s.feed([0x01, 0x1F, 0x31, 0x1B, 0x22, 1, 0, 0, 80, 5, 0, 1] + feeds + [0x1B, 0x23])
+        s.feed([0x1B, 0x25, 0, 0, 40, 24] + feeds + [0x1B, 0x25, 0, 0, 80, 24, 0x0C])
+        #expect(s.historyCount == 2)
+
+        // It outlasts the screen, until it is cleared. The numbers of lines go on.
+        s.reset()
+        s.feed([0x1B, 0x20, 1, 0, 0, 40, 24, 0, 2, 2])
+        #expect(newest(s, 2) == "one\ntwo" && s.line(-1).cells.count == 80)
+        s.clearHistory()
+        #expect(s.historyCount == 0 && s.scrolledOff == 2)
+    }
+
+    @Test func historyHasALimit() {
+        var s = Screen()
+        for n in 1...12_000 { s.feed(Array("\(n)\r\n".utf8)) }
+        #expect(s.scrolledOff == 12_000 - 23)
+        #expect((9_000...Screen.historyLimit).contains(s.historyCount))
+        #expect(s.text(from: (0, -1), to: (79, -1)) == "\(s.scrolledOff)")
+        #expect(s.text(from: (0, -s.historyCount), to: (79, -s.historyCount)) == "\(s.scrolledOff - s.historyCount + 1)")
+    }
+
     @Test func graphicsCodesLeaveNothing() {
         // EOU's `ed` opens a graphics window. Its text is still for reading.
         let s = screen([0x1B, 0x24, 0x1B, 0x20, 5, 0, 0, 80, 24, 0, 1, 1, 0x1B, 0x21],

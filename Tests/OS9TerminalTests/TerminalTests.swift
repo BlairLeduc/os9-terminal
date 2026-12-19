@@ -153,6 +153,77 @@ import Testing
         #expect(!view.validateMenuItem(copy))
     }
 
+    @Test func scrollsBack() async throws {
+        let (model, far) = try connected()
+        defer { model.disconnect() }
+        let view = TerminalView(model: model)
+        view.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        func send(_ lines: ClosedRange<Int>) async throws {
+            far.write(Data(lines.map { "line \($0)\r\n" }.joined().utf8))
+            try await until("line \(lines.upperBound)") {
+                model.screen.text(from: (0, 22), to: (79, 22)) == "line \(lines.upperBound)"
+            }
+        }
+        func shown() -> [String] { (view.accessibilityValue() as! String).components(separatedBy: "\n") }
+        func copied() -> String? {
+            NSPasteboard.general.clearContents()
+            view.copy(nil)
+            return NSPasteboard.general.string(forType: .string)
+        }
+        func wheel(_ lines: Int32) {
+            let event = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: lines, wheel2: 0, wheel3: 0)!
+            view.scrollWheel(with: NSEvent(cgEvent: event)!)
+        }
+        let kept = NSPasteboard.general.string(forType: .string)
+        defer {
+            NSPasteboard.general.clearContents()
+            if let kept { NSPasteboard.general.setString(kept, forType: .string) }
+        }
+
+        try await send(1...100)
+        #expect(shown().first == "line 78" && model.linesBack == 0)
+        wheel(3)
+        let back = model.linesBack
+        #expect(back > 0 && shown().first == "line \(78 - back)")
+        model.scroll(toLinesBack: 30)
+        #expect(shown().first == "line 48" && shown().count == 24)
+
+        // What comes meanwhile does not move it, nor lose the selection.
+        let middle = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 450, y: 300), modifierFlags: [],
+                                        timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 3, pressure: 1)!
+        view.mouseDown(with: middle)
+        let picked = copied()
+        #expect(picked.map { shown().contains($0) } == true)
+        try await send(101...200)
+        #expect(shown().first == "line 48" && copied() == picked)
+        let scroller = try #require(view.subviews.first as? NSScroller)
+        #expect(!scroller.isHidden && scroller.doubleValue < 0.5)
+
+        // Text selected on the screen stays selected when it scrolls off.
+        model.scrollToEnd()
+        view.mouseDown(with: middle)
+        let onScreen = copied()
+        try await send(201...300)
+        #expect(onScreen != nil && onScreen != picked && copied() == onScreen)
+
+        view.selectAll(nil)
+        #expect(copied()?.components(separatedBy: "\n").prefix(300) == (1...300).map { "line \($0)" }[...])
+
+        // Both ends, and a key goes back to the screen.
+        model.scrollToStart()
+        model.scroll(backPages: 1)
+        #expect(shown().first == "line 1")
+        model.scroll(backPages: -1)
+        #expect(shown().first == "line 24")
+        model.type(0x20)
+        #expect(model.linesBack == 0 && shown().first == "line 278" && scroller.isHidden)
+        model.scrollToStart()
+        model.clearHistory()
+        #expect(model.linesBack == 0 && model.screen.historyCount == 0)
+        try await send(301...340)
+        #expect(model.linesBack == 0)
+    }
+
     @Test func aProblemGoesWithTheStateItWasAbout() throws {
         let (model, far) = try connected()
         defer { withExtendedLifetime(far) {} }
