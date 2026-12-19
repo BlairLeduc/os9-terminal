@@ -15,6 +15,9 @@ tools/test.sh                # tests; no hardware needed
 tools/test.sh --sim          # also drives the app with a real NitrOS-9 shell
 ```
 
+GitHub runs `tools/test.sh --sim` on every pull request, with the pico-os9 commit named in
+`.github/workflows/ci.yml`.
+
 On the PicoCalc, start a shell with `shell i=/t1&`, or at boot with `t1_shell=on` in
 `/os9/os9.ini`. In the app choose the port, click **Connect** and press Return for the prompt.
 
