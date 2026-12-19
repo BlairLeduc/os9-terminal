@@ -16,11 +16,44 @@ public struct PasteFeeder: Sendable {
         /// The text of a line, and whether the piece has the line's end. If it has, the
         /// text only counts when something else than text comes next: the "-" in "-rw" is
         /// not the echo of a line that is just "-".
-        case text([UInt8], lineEnds: Bool)
+        case text(TextEcho, lineEnds: Bool)
         /// For a piece that is only blank lines. Their echo is the same prompt again and
         /// again, so a return counts if its line is the same as the one before. Those in
         /// the output of a command mostly are not.
         case returns(Int)
+    }
+
+    /// How much of a text has been echoed.
+    ///
+    /// A line longer than a program reads at once comes to it in parts, and it may print
+    /// something for each: `build`, which takes some 127 characters, its "? ". So the echo
+    /// of a long piece may be in up to three runs with other output between them. That is
+    /// still 20 characters in a row at the least, which is not there by chance.
+    private struct TextEcho {
+        static let splitsFrom = 59
+        let text: [UInt8]
+        /// For each number of breaks, the lengths of text echoed up to the last byte.
+        private var now: [Set<Int>]
+        /// The same, for where any run before ended.
+        private var ended: [Set<Int>]
+        private(set) var isComplete = false
+
+        init(_ text: [UInt8]) {
+            self.text = text
+            now = Array(repeating: [], count: text.count >= Self.splitsFrom ? 3 : 1)
+            ended = now
+        }
+
+        mutating func received(_ byte: UInt8) {
+            // Other output may come between a long piece and its return as well.
+            isComplete = isComplete && now.count > 1
+            for breaks in now.indices.reversed() {
+                let from = now[breaks].union(breaks == 0 ? [0] : ended[breaks - 1])
+                ended[breaks].formUnion(now[breaks])
+                now[breaks] = Set(from.filter { $0 < text.count && text[$0] == byte }.map { $0 + 1 })
+                if now[breaks].contains(text.count) { isComplete = true }
+            }
+        }
     }
     private var chunks: ArraySlice<[UInt8]>
     private let total: Int
@@ -65,13 +98,14 @@ public struct PasteFeeder: Sendable {
             if left <= 1 { return advance() }
             awaited = .returns(left - 1)
             return []
-        case .text(let text, let lineEnds):
-            guard byte >= 0x20 else { return lineEnds && seen == text ? advance() : [] }
+        case .text(var echo, let lineEnds):
+            guard byte >= 0x20 else { return lineEnds && echo.isComplete ? advance() : [] }
             // T/S Edit draws a space where its cursor was.
-            if lineEnds, byte == 0x20, seen == text { return [] }
-            seen.append(Self.upper(byte)) // `tmode upc` echoes in capitals
-            if seen.count > text.count { seen.removeFirst() }
-            return !lineEnds && seen == text ? advance() : []
+            if lineEnds, byte == 0x20, echo.isComplete { return [] }
+            awaited = .nothing // or the sets would be copied
+            echo.received(Self.upper(byte)) // `tmode upc` echoes in capitals
+            awaited = .text(echo, lineEnds: lineEnds)
+            return !lineEnds && echo.isComplete ? advance() : []
         }
     }
 
@@ -88,27 +122,43 @@ public struct PasteFeeder: Sendable {
         // piece have no line to match, since the prompt may have been half read by now.
         if !chunks.isEmpty {
             let text = chunk.filter { $0 != 0x0D }.map(Self.upper)
-            awaited = text.isEmpty ? .returns(chunk.count - 2) : .text(text, lineEnds: chunk.last == 0x0D)
+            awaited = text.isEmpty ? .returns(chunk.count - 2) : .text(TextEcho(text), lineEnds: chunk.last == 0x0D)
         }
         return chunk
     }
 
     private static func upper(_ c: UInt8) -> UInt8 { (0x61...0x7A).contains(c) ? c - 0x20 : c }
 
-    /// Each piece ends with a line, or at the limit. Blank lines go in front of the next one
-    /// that is not, so that nearly every piece has text in it to look for.
+    /// Each piece ends with a line, or is part of one that is over the limit. Blank lines go
+    /// in front of the next one that is not, so that nearly every piece has text to look for.
     static func split(_ bytes: [UInt8]) -> [[UInt8]] {
-        var pieces: [[UInt8]] = [], piece: [UInt8] = [], hasText = false
-        for byte in bytes {
-            piece.append(byte)
-            if byte != 0x0D { hasText = true }
-            if piece.count == chunkLimit || (byte == 0x0D && hasText) {
-                pieces.append(piece)
-                (piece, hasText) = ([], false)
+        var pieces: [[UInt8]] = [], blanks: [UInt8] = []
+        var lines = bytes.split(separator: 0x0D, omittingEmptySubsequences: false).map { $0 + [0x0D] }
+        lines[lines.count - 1].removeLast() // what follows the last return has none
+        for line in lines where !line.isEmpty {
+            if line == [0x0D] {
+                blanks.append(0x0D)
+                if blanks.count == chunkLimit {
+                    pieces.append(blanks)
+                    blanks = []
+                }
+                continue
+            }
+            // Alone, blank lines need to be three: see `advance`.
+            if blanks.count > 2, blanks.count + line.count > chunkLimit {
+                pieces.append(blanks)
+                blanks = []
+            }
+            // Parts of the same size, since a short one at the end would be easy to mistake.
+            var rest = (blanks + line)[...]
+            blanks = []
+            for left in stride(from: (rest.count + chunkLimit - 1) / chunkLimit, to: 0, by: -1) {
+                let size = (rest.count + left - 1) / left
+                pieces.append(Array(rest.prefix(size)))
+                rest = rest.dropFirst(size)
             }
         }
-        if !piece.isEmpty { pieces.append(piece) }
-        return pieces
+        return blanks.isEmpty ? pieces : pieces + [blanks]
     }
 
     /// The text in OS-9's terms: ASCII, with returns between lines. No control character

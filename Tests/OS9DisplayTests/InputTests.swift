@@ -79,6 +79,39 @@ import Testing
         #expect(feeder.received(0) == Array("-\r".utf8))
     }
 
+    /// `build` reads some 127 characters at once, and prints "? " before it reads more.
+    @Test(arguments: [80, 100, 127, 128, 200, 256]) func linesTheProgramReadsInParts(limit: Int) throws {
+        let pattern = (0..<200).map { "\($0)." }.joined()
+        let lines = Array(80...300) + [limit, 2 * limit, 600]
+        let text = lines.map { pattern.prefix($0) + ($0 % 3 == 0 ? "\n\n" : "\n") }.joined() + "end\n"
+        var feeder = try #require(PasteFeeder(text))
+        var buffer = feeder.start(), read: [UInt8] = [], inLine = 0
+        while let c = buffer.first {
+            try #require(buffer.count <= 256)
+            buffer.removeFirst()
+            read.append(c)
+            buffer += feeder.received(c)
+            inLine += 1
+            if c == 0x0D || inLine == limit {
+                inLine = 0
+                for c in "? ".utf8 { buffer += feeder.received(c) }
+            }
+        }
+        #expect(feeder.isFinished && read == PasteFeeder.bytes(of: text))
+    }
+
+    @Test func pieces() {
+        for (blanks, length) in [(0, 119), (0, 120), (2, 119), (3, 130), (119, 5), (121, 119), (400, 1000), (1, 120)] {
+            for end in ["", "\n", "\n\n\n"] {
+                let text = "a\n" + String(repeating: "\n", count: blanks) + String(repeating: "x", count: length) + end
+                let bytes = PasteFeeder.bytes(of: text), pieces = PasteFeeder.split(bytes)
+                #expect(Array(pieces.joined()) == bytes)
+                #expect(pieces.allSatisfy { (1...PasteFeeder.chunkLimit).contains($0.count) })
+                #expect(pieces.dropLast().allSatisfy { $0.count > 2 || $0.contains { $0 != 0x0D } })
+            }
+        }
+    }
+
     @Test func blankLinesAfterMuchOutput() throws {
         var feeder = try #require(PasteFeeder("dir -e\n" + String(repeating: "\n", count: 2000) + "end\n"))
         _ = feeder.start()

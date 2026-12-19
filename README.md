@@ -76,6 +76,11 @@ echoes nothing has to be sent to blind. A paste of up to 120 bytes goes at once.
 spaces, since `$09` is a cursor key, and other control characters are left out. `uemacs` does
 not echo in a way the app can follow, so a longer paste into it waits and then asks.
 
+A line can be longer than a program reads at once, which is 128 characters for `build` and 200
+for the shell. The program takes it in parts: the shell runs each as a command, and `build`
+joins them again. But a line of exactly 128 characters, or a multiple of that, ends `build`,
+as a blank line does.
+
 ## Which programs send display codes to /t1
 
 Tried on the simulator on 2026-12-18 with the NitrOS-9 3.3.0 and EOU 1.0.1 disks. `/t1`
