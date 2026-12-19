@@ -1,0 +1,51 @@
+# Every pull request, and main: tools/test.sh --sim, the same as at home.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: tests
+    runs-on: xcode-27 # macOS 27, as the app is developed on
+    timeout-minutes: 20
+    env:
+      # Without Xcode, since the README says it is not needed.
+      DEVELOPER_DIR: /Library/Developer/CommandLineTools
+      PICO_OS9: ${{ github.workspace }}/pico-os9
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The kernel that tools/os9-sim.sh runs. Pinned, so that a change there cannot fail a
+      # pull request here.
+      - uses: actions/checkout@v7
+        with:
+          repository: BlairLeduc/pico-os9
+          ref: fef215a2eef7465bedf53fc4be37c2610de5ed3d
+          path: pico-os9
+          persist-credentials: false
+
+      - uses: actions/cache@v6
+        with:
+          path: pico-os9/out/os9-dl
+          key: nitros9-disks-${{ hashFiles('pico-os9/tools/fetch-os9.sh') }}
+
+      - name: Fetch the NitrOS-9 disks
+        run: pico-os9/tools/fetch-os9.sh
+
+      - name: Build and test
+        run: |
+          swift --version
+          tools/test.sh --sim
