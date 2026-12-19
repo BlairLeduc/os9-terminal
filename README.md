@@ -3,7 +3,7 @@
 # OS-9 Terminal
 
 A macOS terminal that understands OS-9 (NitrOS-9 Level 2) display codes, for a shell on the
-serial port (`/t1`) of a PicoCalc running [pico-os9](../pico-os9). Text only, so far.
+serial port (`/t1`) of a PicoCalc running [pico-os9](https://github.com/BlairLeduc/pico-os9). Text only, so far.
 
 ## Build and run
 
