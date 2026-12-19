@@ -68,7 +68,7 @@ import Testing
         #expect(s.cursor == (4, 0))
         s.feed([0x1B, 0x23, 0x1B, 0x23] + Array("!".utf8)) // one too many is ignored
         #expect(line(s, 0) == "under!")
-        #expect(s[5, 0].foreground == 0)
+        #expect(s[5, 0].foreground == 15)
     }
 
     @Test func workingAreaScrollsAlone() {
@@ -89,7 +89,50 @@ import Testing
         #expect(s.palette[4] == RGB(85, 85, 85))
         #expect(s.palette[5] == RGB(1, 2, 3))
         s.feed([0x1B, 0x30])
-        #expect(s.palette[4] == RGB(255, 0, 0) && s.palette[0] == RGB(255, 255, 255))
+        #expect(s.palette[4] == RGB(0xAA, 0x22, 0x22) && s.palette[5] == RGB(0xAA, 0x22, 0xAA))
+    }
+
+    /// The same numbers are the same colours as on the PicoCalc's `/term`, until a program
+    /// asks for a CoCo 3 screen.
+    @Test func paletteGoesWithTheScreenType() {
+        let black = RGB(0, 0, 0), white = RGB(255, 255, 255), cyan = RGB(0, 255, 255)
+        func window(_ type: UInt8) -> [UInt8] { [0x1B, 0x20, type, 0, 0, 40, 24, 1, 2, 2] }
+        var s = screen(Array("a".utf8), [0x1B, 0x32, 0x00], Array("b".utf8),
+                       [0x1B, 0x32, 0x0F], Array("c".utf8))
+        #expect((0..<3).map { s.palette[Int(s[$0, 0].foreground)] } == [white, black, white])
+        #expect(s.palette[Int(s[0, 0].background)] == black)
+
+        for type: UInt8 in [1, 2, 5, 6, 7, 8] {
+            s.feed(window(type))
+            #expect(s.palette[0] == white && s.palette[2] == black && s.palette[15] == cyan)
+        }
+        s.feed(window(0xFF) + [0x1B, 0x31, 0, 0, 0x1B, 0x30]) // the same screen, so its palette
+        #expect(s.palette[0] == white)
+        for type: UInt8 in 0x10...0x16 {
+            s.feed(window(2) + window(type) + [0x1B, 0x31, 0, 0x3F, 0x1B, 0x30])
+            #expect(s.palette[0] == black && s.palette[15] == white)
+        }
+        s.feed(window(2) + [0x1B, 0x24]) // DWEnd
+        #expect(s.palette[0] == black && s.palette[15] == white)
+    }
+
+    @Test func cocoColorSet() {
+        for isBlue in [false, true] {
+            var s = Screen(colors: .init(.coco3, isBlue: isBlue))
+            let background = isBlue ? RGB(gime: 0x09) : RGB(0, 0, 0)
+            func startsRight() -> Bool {
+                s.palette[Int(s[0, 0].foreground)] == RGB(255, 255, 255)
+                    && s.palette[Int(s[0, 0].background)] == background
+                    && s.palette[Int(s.border)] == background && s.palette[15] == RGB(0, 255, 255)
+            }
+            #expect(startsRight())
+            s.feed([0x1B, 0x31, 0, 0x24, 0x1B, 0x30]) // DefPal
+            #expect(startsRight())
+            s.feed([0x1B, 0x20, 0x13, 0, 0, 80, 24, 1, 2, 2])
+            #expect(s.palette[0] == RGB(0, 0, 0)) // a PicoCalc type, whatever the set
+            s.feed([0x1B, 0x24]) // DWEnd
+            #expect(startsRight())
+        }
     }
 
     @Test func bellCursorAndReset() {

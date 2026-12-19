@@ -46,19 +46,34 @@ public struct CellRect: Equatable, Sendable {
 /// goes back to the program, so a code NitrOS-9 would refuse does nothing here, and the
 /// program carries on as if it had worked.
 public struct Screen: Sendable {
-    /// The colours a window starts with.
-    public struct Colors: Hashable, Sendable {
-        public var foreground, background: UInt8
-        public init(foreground: UInt8, background: UInt8) {
-            (self.foreground, self.background) = (foreground, background)
-        }
-        public static let whiteOnBlack = Colors(foreground: 0, background: 2)
-        public static let whiteOnBlue = Colors(foreground: 0, background: 1)
+    /// Which colours the numbers 0-15 are, until a program changes them.
+    public enum ColorSet: String, CaseIterable, Sendable {
+        case picoCalc, coco3
+        fileprivate var palette: [RGB] { self == .picoCalc ? Screen.nativePalette : Screen.cocoPalette }
     }
 
-    /// What `DefPal` sets (grfdrv.asm): white, blue, black, green, red, yellow, magenta
-    /// and cyan, twice.
-    private static let defaultPalette: [RGB] = {
+    /// What the screen starts with: white text, on black or on blue.
+    public struct Colors: Hashable, Sendable {
+        public var colorSet: ColorSet
+        public var isBlue: Bool
+        public init(_ colorSet: ColorSet = .picoCalc, isBlue: Bool = false) {
+            (self.colorSet, self.isBlue) = (colorSet, isBlue)
+        }
+        public var foreground: UInt8 { colorSet == .picoCalc ? 15 : 0 }
+        public var background: UInt8 { isBlue ? 1 : colorSet == .picoCalc ? 0 : 2 }
+    }
+
+    /// What `/term` starts with, and any screen of pico-os9's own types (`k_native_pal16`
+    /// in its os9_win.c): black to light grey, then dark grey to white.
+    fileprivate static let nativePalette = [
+        RGB(0x00, 0x00, 0x00), RGB(0x00, 0x44, 0xAA), RGB(0x00, 0xAA, 0x44), RGB(0x00, 0xAA, 0xAA),
+        RGB(0xAA, 0x22, 0x22), RGB(0xAA, 0x22, 0xAA), RGB(0xAA, 0x66, 0x00), RGB(0xCC, 0xCC, 0xCC),
+        RGB(0x55, 0x55, 0x55), RGB(0x44, 0x99, 0xFF), RGB(0x44, 0xFF, 0x66), RGB(0x44, 0xFF, 0xFF),
+        RGB(0xFF, 0x55, 0x55), RGB(0xFF, 0x66, 0xFF), RGB(0xFF, 0xEE, 0x44), RGB(0xFF, 0xFF, 0xFF),
+    ]
+    /// What a CoCo 3 screen type starts with (`DefPal` in grfdrv.asm): white, blue, black,
+    /// green, red, yellow, magenta and cyan, twice.
+    fileprivate static let cocoPalette: [RGB] = {
         let eight = [0x3F, 0x09, 0x00, 0x12, 0x24, 0x36, 0x2D, 0x1B].map { RGB(gime: $0) }
         return eight + eight
     }()
@@ -82,7 +97,9 @@ public struct Screen: Sendable {
     public private(set) var columns = 80
     public private(set) var rows = 24
     public private(set) var cells: [Cell] = []
-    public private(set) var palette = Screen.defaultPalette
+    public private(set) var palette: [RGB]
+    /// The palette this type of screen starts with, and `DefPal` brings back.
+    private var defaultPalette: [RGB]
     public private(set) var border: UInt8
     /// How many bells have come. The owner rings them.
     public private(set) var bells = 0
@@ -94,8 +111,10 @@ public struct Screen: Sendable {
     private var overlays: [Overlay] = []
     private var parser = CodeParser()
 
-    public init(colors: Colors = .whiteOnBlack) {
+    public init(colors: Colors = Colors()) {
         startColors = colors
+        defaultPalette = colors.colorSet.palette
+        palette = defaultPalette
         border = colors.background
         let all = CellRect(x: 0, y: 0, width: 80, height: 24)
         window = Window(frame: all, area: all,
@@ -103,7 +122,7 @@ public struct Screen: Sendable {
         cells = Array(repeating: blank, count: 80 * 24)
     }
 
-    /// Start again: an empty 80x24 window, the default palette, and no code half read.
+    /// Start again: an empty 80x24 window, its starting colours, and no code half read.
     public mutating func reset() {
         let bells = bells
         self = Screen(colors: startColors)
@@ -235,7 +254,7 @@ public struct Screen: Sendable {
         case 0x23: closeOverlay()
         case 0x24: endWindow()
         case 0x25: setWorkingArea(rect(0))
-        case 0x30: palette = Self.defaultPalette
+        case 0x30: palette = defaultPalette
         case 0x31: palette[Int(p[0] & 15)] = RGB(gime: p[1])
         case 0x32: window.foreground = p[0] & 15
         case 0x33: window.background = p[0] & 15
@@ -279,7 +298,8 @@ public struct Screen: Sendable {
         window = Window(frame: frame, area: frame, foreground: fore & 15, background: back & 15)
         if !onThisScreen {
             (columns, rows) = size
-            palette = Self.defaultPalette
+            defaultPalette = (type >= 0x10 ? ColorSet.picoCalc : .coco3).palette
+            palette = defaultPalette
             border = (newBorder ?? back) & 15
             // What no window covers (L0335).
             cells = Array(repeating: Cell(background: back & 15), count: columns * rows)

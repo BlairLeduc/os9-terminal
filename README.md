@@ -72,6 +72,10 @@ These were started, and not used at length. `tools/os9-sim.sh -- --log FILE` lis
 - Nothing goes back to a program, so a code NitrOS-9 would refuse with an error does nothing.
 - `DWSet` works, and changes the number of columns; a second one needs no `DWEnd` before it.
   Graphics windows (types 5-8) are text screens of the same size, and drawing is ignored.
+- Colours are `/term`'s, from 0 black to 15 white. **View > Colour Set** has the CoCo 3's
+  instead, where 0 is white and 2 is black, for programs that send a colour number and
+  expect those. A program that opens a window with `DWSet` gets the colours of the type it
+  asks for, whichever is chosen: the CoCo 3's for 1, 2 and 5-8, as on `/term`.
 - `dump` is for binary files: sent raw, as `dmem` does, they are codes like any others.
   **Reset Screen** (⌘R) puts things right.
 

@@ -28,6 +28,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Button("Reset Screen") { model.reset() }.keyboardShortcut("r")
             }
             CommandGroup(before: .toolbar) {
+                Picker("Colour Set (Resets Screen)", selection: $model.colorSet) {
+                    Text("PicoCalc /term").tag(Screen.ColorSet.picoCalc)
+                    Text("CoCo 3").tag(Screen.ColorSet.coco3)
+                }
                 Picker("Starting Colours (Resets Screen)", selection: $model.isBlue) {
                     Text("White on Black").tag(false)
                     Text("White on Blue").tag(true)

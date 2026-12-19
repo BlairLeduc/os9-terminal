@@ -29,8 +29,13 @@ import SerialLink
     @Published var isBlue: Bool {
         didSet {
             defaults.set(isBlue, forKey: "whiteOnBlue")
-            screen.startColors = isBlue ? .whiteOnBlue : .whiteOnBlack
-            reset()
+            recolor()
+        }
+    }
+    @Published var colorSet: Screen.ColorSet {
+        didSet {
+            defaults.set(colorSet.rawValue, forKey: "colorSet")
+            recolor()
         }
     }
 
@@ -54,8 +59,10 @@ import SerialLink
         port = defaults.string(forKey: "port") ?? ""
         speed = defaults.object(forKey: "speed") == nil ? 115200 : defaults.integer(forKey: "speed")
         connectsAtLaunch = defaults.bool(forKey: "connectAtLaunch")
-        isBlue = defaults.bool(forKey: "whiteOnBlue")
-        screen = Screen(colors: defaults.bool(forKey: "whiteOnBlue") ? .whiteOnBlue : .whiteOnBlack)
+        let colors = Screen.Colors(defaults.string(forKey: "colorSet").flatMap(Screen.ColorSet.init) ?? .picoCalc,
+                                   isBlue: defaults.bool(forKey: "whiteOnBlue"))
+        (isBlue, colorSet) = (colors.isBlue, colors.colorSet)
+        screen = Screen(colors: colors)
         if !SerialConnection.speeds.contains(speed) { speed = 115200 }
 
         link.onState = { [weak self] in self?.stateChanged($0) }
@@ -94,6 +101,12 @@ import SerialLink
         screen.dropHalfCode()
         if !isConnected { cancelPaste() }
         onScreenChange()
+    }
+
+    /// The screen is cleared, since what is on it was drawn with the other numbers.
+    private func recolor() {
+        screen.startColors = Screen.Colors(colorSet, isBlue: isBlue)
+        reset()
     }
 
     func reset() {

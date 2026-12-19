@@ -54,7 +54,20 @@ import Testing
         #expect(corner.redComponent + corner.greenComponent + corner.blueComponent < 0.1)
         model.isBlue = true
         view.cacheDisplay(in: view.bounds, to: image)
-        #expect(try #require(image.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB)).blueComponent > 0.9)
+        let blue = try #require(image.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB))
+        #expect(blue.blueComponent > 0.6 && blue.redComponent < 0.1)
+    }
+
+    @Test func colorSetIsKept() {
+        let defaults = settings(), model = TerminalModel(defaults: defaults)
+        #expect(model.colorSet == .picoCalc && model.screen.palette[0] == RGB(0, 0, 0))
+        model.isBlue = true
+        model.colorSet = .coco3
+        #expect(model.screen.palette[0] == RGB(255, 255, 255) && model.screen.border == 1)
+        let next = TerminalModel(defaults: defaults)
+        #expect(next.colorSet == .coco3 && next.isBlue && next.screen.palette == model.screen.palette)
+        next.colorSet = .picoCalc
+        #expect(next.screen.palette[0] == RGB(0, 0, 0) && next.screen.startColors.isBlue)
     }
 
     @Test func keysGoToTheScreenFromTheStart() async throws {
