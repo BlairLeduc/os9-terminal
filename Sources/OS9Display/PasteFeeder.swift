@@ -13,9 +13,13 @@ public struct PasteFeeder: Sendable {
 
     private enum Echo {
         case nothing
-        case text([UInt8])
-        /// For a piece that is only blank lines. A program's own returns count as well, so
-        /// some hundreds of blank lines together could still overrun.
+        /// The text of a line, and whether the piece has the line's end. If it has, the
+        /// text only counts when something else than text comes next: the "-" in "-rw" is
+        /// not the echo of a line that is just "-".
+        case text([UInt8], lineEnds: Bool)
+        /// For a piece that is only blank lines. Their echo is the same prompt again and
+        /// again, so a return counts if its line is the same as the one before. Those in
+        /// the output of a command mostly are not.
         case returns(Int)
     }
     private var chunks: ArraySlice<[UInt8]>
@@ -23,6 +27,7 @@ public struct PasteFeeder: Sendable {
     private var sent = 0
     private var awaited = Echo.nothing
     private var seen: [UInt8] = []
+    private var lineBefore: [UInt8]?
 
     /// nil if there is nothing in `text` that OS-9 can be given.
     public init?(_ text: String) {
@@ -42,21 +47,31 @@ public struct PasteFeeder: Sendable {
     /// The first bytes to send.
     public mutating func start() -> [UInt8] { advance() }
 
-    /// Take a character or a return that OS-9 printed. The result is what to send now, which
-    /// is mostly nothing.
+    /// Take a character or a return that OS-9 printed, or 0 for any other display code. The
+    /// result is what to send now, which is mostly nothing.
     public mutating func received(_ byte: UInt8) -> [UInt8] {
         switch awaited {
         case .nothing: return []
         case .returns(let left):
+            if byte >= 0x20 {
+                seen.append(byte)
+                if seen.count > 255 { seen.removeFirst() }
+            }
             guard byte == 0x0D else { return [] }
-            if left == 1 { return advance() }
+            defer { seen = [] }
+            let isSame = seen == lineBefore
+            lineBefore = seen
+            guard isSame else { return [] }
+            if left <= 1 { return advance() }
             awaited = .returns(left - 1)
             return []
-        case .text(let text):
-            guard byte != 0x0D else { return [] }
+        case .text(let text, let lineEnds):
+            guard byte >= 0x20 else { return lineEnds && seen == text ? advance() : [] }
+            // T/S Edit draws a space where its cursor was.
+            if lineEnds, byte == 0x20, seen == text { return [] }
             seen.append(Self.upper(byte)) // `tmode upc` echoes in capitals
             if seen.count > text.count { seen.removeFirst() }
-            return seen == text ? advance() : []
+            return !lineEnds && seen == text ? advance() : []
         }
     }
 
@@ -65,15 +80,15 @@ public struct PasteFeeder: Sendable {
 
     private mutating func advance() -> [UInt8] {
         seen = []
+        lineBefore = nil
         awaited = .nothing
         guard let chunk = chunks.popFirst() else { return [] }
         sent += chunk.count
-        // After the last piece there is nothing to wait for. For the rest the echo of the
-        // text is enough: the return after it is read straight away, and an editor may show
-        // it as something else.
+        // After the last piece there is nothing to wait for. The first two blank lines of a
+        // piece have no line to match, since the prompt may have been half read by now.
         if !chunks.isEmpty {
             let text = chunk.filter { $0 != 0x0D }.map(Self.upper)
-            awaited = text.isEmpty ? .returns(chunk.count) : .text(text)
+            awaited = text.isEmpty ? .returns(chunk.count - 2) : .text(text, lineEnds: chunk.last == 0x0D)
         }
         return chunk
     }

@@ -167,6 +167,15 @@ import Testing
         try await until("list", seconds: 10) { lines().contains(file[149]) && atPrompt() }
         #expect(lines().filter { !$0.isEmpty }.dropLast().suffix(20) == file.suffix(20)[...])
 
+        // Short lines that are also in what the command in front prints, and many blank ones.
+        // tools/test.sh fails if the simulator lost a byte.
+        for many in [String(repeating: "-\n", count: 250), String(repeating: "\n", count: 600)] {
+            model.reset()
+            model.paste("dir -e /dd/cmds\n" + many + "echo all of it\n")
+            try await until("short lines", seconds: 60) { model.paste == nil }
+            try await until("the last line", seconds: 10) { lines().contains("all of it") && atPrompt() }
+        }
+
         // Escape is end of file, which ends the shell. Another starts in the simulator.
         model.reset()
         view.keyDown(with: key(53, "\u{1B}"))

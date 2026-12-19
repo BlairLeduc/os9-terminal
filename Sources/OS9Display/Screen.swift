@@ -157,15 +157,15 @@ public struct Screen: Sendable {
 
     // MARK: What OS-9 sends
 
-    /// Take bytes from OS-9. `printed` gets each byte that was a character or a return, which
-    /// is how `PasteFeeder` knows OS-9's echo.
+    /// Take bytes from OS-9. `printed` gets each byte that was a character or a return, and 0
+    /// for any other code, which is how `PasteFeeder` knows OS-9's echo.
     public mutating func feed(_ bytes: some Sequence<UInt8>, printed: ((UInt8) -> Void)? = nil) {
         for byte in bytes {
             guard let code = parser.next(byte) else { continue }
             switch code {
             case .character(let c): printed?(c)
             case .control(0x0D): printed?(0x0D)
-            default: break
+            default: printed?(0)
             }
             perform(code)
         }
