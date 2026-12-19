@@ -42,7 +42,8 @@ import Testing
             turns += 1
             try #require(turns < 10_000, "stuck after \(read.count) bytes")
             // The program before has its say, and only then is the next line read and echoed.
-            for c in Array("some output\r{t1|02}/dd:".utf8) { buffer += feeder.received(c) }
+            let output = buffer.first == 0x0D ? "" : "some output\r"
+            for c in Array("\(output){t1|02}/dd:".utf8) { buffer += feeder.received(c) }
             while let c = buffer.first {
                 buffer.removeFirst()
                 read.append(c)
@@ -62,6 +63,37 @@ import Testing
         #expect(feeder.skipEcho() == Array("second\r".utf8))
         #expect(feeder.skipEcho() == Array("third".utf8))
         #expect(feeder.isFinished && feeder.progress == 1)
+    }
+
+    /// A command's own output can have a short line's text in it.
+    @Test func outputIsNotTheEcho() throws {
+        var feeder = try #require(PasteFeeder("dir -e\n" + String(repeating: "-\n", count: 100)))
+        #expect(feeder.start() == Array("dir -e\r".utf8))
+        #expect("dir -e".utf8.allSatisfy { feeder.received($0).isEmpty })
+        #expect(feeder.received(0x0D) == Array("-\r".utf8))
+        for c in "------wr 0-9\r-x\r".utf8 { #expect(feeder.received(c).isEmpty) }
+        #expect(feeder.received(0x2D).isEmpty)
+        // A full-screen editor moves the cursor, where the shell prints a return. T/S Edit
+        // draws a space first.
+        #expect(feeder.received(0x20).isEmpty)
+        #expect(feeder.received(0) == Array("-\r".utf8))
+    }
+
+    @Test func blankLinesAfterMuchOutput() throws {
+        var feeder = try #require(PasteFeeder("dir -e\n" + String(repeating: "\n", count: 2000) + "end\n"))
+        _ = feeder.start()
+        var unread = 0, turns = 0
+        for c in "dir -e\r".utf8 { unread += feeder.received(c).count }
+        for i in 0..<1000 { for c in "\(i) file\r".utf8 { unread += feeder.received(c).count } }
+        #expect(unread == 120)
+        while unread > 0 {
+            #expect(unread <= 256)
+            turns += 1
+            try #require(turns < 5000)
+            unread -= 1
+            for c in "{t1|02}/dd:\r".utf8 { unread += feeder.received(c).count }
+        }
+        #expect(feeder.isFinished)
     }
 
     @Test func shortPastesGoAtOnce() throws {

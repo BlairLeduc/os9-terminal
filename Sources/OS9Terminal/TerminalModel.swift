@@ -117,7 +117,9 @@ import SerialLink
     private func received(_ bytes: [UInt8]) {
         let bells = screen.bells
         var next: [UInt8] = [], feeder = paste
-        screen.feed(bytes) { next += feeder?.received($0) ?? [] }
+        // One piece at most: what is left of `bytes` came before it was sent, and so has no
+        // echo of it.
+        screen.feed(bytes) { if next.isEmpty { next = feeder?.received($0) ?? [] } }
         if feeder != nil { paste = feeder }
         if screen.bells != bells { NSSound.beep() }
         if isSilent { isSilent = false }
