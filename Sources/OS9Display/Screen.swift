@@ -107,6 +107,18 @@ public struct Screen: Sendable {
     /// For a new window, and so from the next `reset` on.
     public var startColors: Colors
 
+    /// A line of the screen or of the history, with the colours its cells' numbers are.
+    public struct Line: Sendable {
+        public var cells: [Cell]
+        public var palette: [RGB]
+    }
+    public static let historyLimit = 10_000
+    /// What scrolled off the top, oldest first.
+    private var history: [Line] = []
+    /// How many lines ever scrolled off the top, with those no longer in the history. Line
+    /// `y` of the screen is number `scrolledOff + y` for good, wherever it scrolls to.
+    public private(set) var scrolledOff = 0
+
     private var window: Window
     private var overlays: [Overlay] = []
     private var parser = CodeParser()
@@ -123,11 +135,14 @@ public struct Screen: Sendable {
     }
 
     /// Start again: an empty 80x24 window, its starting colours, and no code half read.
+    /// The history stays.
     public mutating func reset() {
-        let bells = bells
-        self = Screen(colors: startColors)
-        self.bells = bells
+        var new = Screen(colors: startColors)
+        (new.bells, new.history, new.scrolledOff) = (bells, history, scrolledOff)
+        self = new
     }
+
+    public mutating func clearHistory() { history = [] }
 
     /// Forget a code that was half read, when the rest of it will not come.
     public mutating func dropHalfCode() { parser = CodeParser() }
@@ -142,16 +157,25 @@ public struct Screen: Sendable {
 
     public subscript(x: Int, y: Int) -> Cell { cells[y * columns + x] }
 
+    /// How many lines there are above the screen.
+    public var historyCount: Int { history.count }
+
+    /// A line of the screen, or for `y` below 0 of the history, where -1 is the newest.
+    public func line(_ y: Int) -> Line {
+        y < 0 ? history[history.count + y]
+            : Line(cells: Array(cells[y * columns..<(y + 1) * columns]), palette: palette)
+    }
+
     /// The text from one cell to another in reading order, both included, less the spaces
-    /// that end each line.
+    /// that end each line. Lines are numbered as for `line`.
     public func text(from a: (x: Int, y: Int), to b: (x: Int, y: Int)) -> String {
         let (start, end) = (a.y, a.x) <= (b.y, b.x) ? (a, b) : (b, a)
         return (start.y...end.y).map { y in
-            let first = y == start.y ? start.x : 0
-            let last = y == end.y ? end.x : columns - 1
-            var line = (first...last).map { self[$0, y].character }
-            while line.last == " " { line.removeLast() }
-            return String(line)
+            var line = self.line(y).cells[...]
+            if y == end.y { line = line.prefix(end.x + 1) }
+            if y == start.y { line = line.dropFirst(start.x) }
+            while line.last?.code == 0x20 { line.removeLast() }
+            return String(line.map(\.character))
         }.joined(separator: "\n")
     }
 
@@ -397,6 +421,18 @@ public struct Screen: Sendable {
 
     /// The column stays: OS-9 sends a carriage return as well.
     private mutating func down() {
-        if window.y + 1 < window.area.height { window.y += 1 } else { delete(line: 0) }
+        guard window.y + 1 == window.area.height else { return window.y += 1 }
+        keepTopLine()
+        delete(line: 0)
+    }
+
+    /// Only what leaves the top of the screen is history, and not what scrolls in an overlay
+    /// or in part of the width.
+    private mutating func keepTopLine() {
+        guard overlays.isEmpty, window.area.x == 0, window.area.y == 0, window.area.width == columns else { return }
+        // Many at a time, since all the rest move up.
+        if history.count == Self.historyLimit { history.removeFirst(Self.historyLimit / 10) }
+        history.append(line(0))
+        scrolledOff += 1
     }
 }

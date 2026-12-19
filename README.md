@@ -44,6 +44,16 @@ on. Other speeds have only been tried on a pseudo-terminal.
 In Shell+ the up arrow shows an earlier line, and Ctrl+A takes it. macOS keeps Ctrl with an
 arrow for Mission Control, unless that is turned off in System Settings.
 
+## Scrolling back
+
+The last 10,000 lines that scrolled off the top are kept, until the app quits. Scroll with the
+trackpad or wheel, or with ⌘ and Page Up, Page Down, Home or End (on a laptop, Fn+⌘ and an
+arrow). The view stays where you put it while more output comes, and typing goes back to the
+end. Select All takes the history too, and **View > Clear History** empties it.
+
+What a program clears or draws over did not scroll off, and is not kept. A full-screen program
+that scrolls the whole screen adds lines, like any other.
+
 ## Pasting
 
 `/t1` has no flow control. Its driver holds 512 bytes, and SCF behind it only 256 that no

@@ -14,9 +14,21 @@ final class TerminalView: NSView, NSMenuItemValidation {
     private var blinkIsOff = false
     private var blinkTimer: Timer?
 
-    /// A selection in reading order, from where the mouse went down to where it is.
-    private var selection: (start: (x: Int, y: Int), end: (x: Int, y: Int))?
-    private var selectedText = ""
+    /// A place in the text. `line` is as `Screen.scrolledOff` numbers them, so that it stays
+    /// with its text when that scrolls.
+    private typealias Place = (x: Int, line: Int)
+    private typealias Span = (start: Place, end: Place)
+    /// In reading order.
+    private var selection: Span?
+    /// The part of it that was on the screen, where a program can change it: from which line,
+    /// its text, and the size of the screen.
+    private var selectedOnScreen = (from: 0, text: "", columns: 0, rows: 0)
+
+    /// `.legacy`, because outside a scroll view an overlay one has no knob.
+    private static let scrollerWidth = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+    private let scroller = NSScroller(frame: NSRect(x: 0, y: 0, width: scrollerWidth, height: 100))
+    /// What is left of a trackpad's scrolling, less than a line.
+    private var partLine: CGFloat = 0
 
     init(model: TerminalModel) {
         self.model = model
@@ -24,6 +36,13 @@ final class TerminalView: NSView, NSMenuItemValidation {
         setAccessibilityElement(true)
         setAccessibilityRole(.textArea)
         setAccessibilityLabel("OS-9 screen")
+        scroller.scrollerStyle = .legacy
+        scroller.knobStyle = .light
+        scroller.isEnabled = true
+        scroller.isHidden = true
+        scroller.target = self
+        scroller.action = #selector(scrollerMoved)
+        addSubview(scroller)
         model.onScreenChange = { [weak self] in self?.screenChanged() }
     }
     required init?(coder: NSCoder) { fatalError("not from a nib") }
@@ -33,7 +52,10 @@ final class TerminalView: NSView, NSMenuItemValidation {
     override var acceptsFirstResponder: Bool { true }
     override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
     override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
-    override func accessibilityValue() -> Any? { text(of: wholeScreen) }
+    override func accessibilityValue() -> Any? {
+        let screen = model.screen, top = -model.linesBack
+        return screen.text(from: (0, top), to: (Int.max - 1, top + screen.rows - 1))
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -47,9 +69,10 @@ final class TerminalView: NSView, NSMenuItemValidation {
     @objc private func focusChanged() { needsDisplay = true }
 
     private func screenChanged() {
-        if let selection, text(of: selection) != selectedText { self.selection = nil }
+        if !selectionIsThere { selection = nil }
+        updateScroller()
         // As long as NitrOS-9's: 2,305 lines of 63.56 µs (pico-os9's design.md §8 #25).
-        let blinks = model.screen.cells.contains(where: \.blink)
+        let blinks = visibleLines.contains { $0.cells.contains(where: \.blink) }
         if blinks, blinkTimer == nil {
             blinkTimer = .scheduledTimer(withTimeInterval: 0.1465, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -65,6 +88,48 @@ final class TerminalView: NSView, NSMenuItemValidation {
         needsDisplay = true
     }
 
+    // MARK: The history
+
+    private var visibleLines: [Screen.Line] {
+        let screen = model.screen, top = -model.linesBack
+        return (top..<top + screen.rows).map(screen.line)
+    }
+
+    override func layout() {
+        super.layout()
+        let width = Self.scrollerWidth
+        scroller.frame = NSRect(x: bounds.maxX - width, y: 0, width: width, height: bounds.height)
+    }
+
+    /// It shows for as long as the view is scrolled back.
+    private func updateScroller() {
+        let screen = model.screen, back = model.linesBack
+        scroller.isHidden = back == 0
+        guard back > 0 else { return }
+        scroller.knobProportion = CGFloat(screen.rows) / CGFloat(screen.historyCount + screen.rows)
+        scroller.doubleValue = 1 - Double(back) / Double(screen.historyCount)
+    }
+
+    @objc private func scrollerMoved() {
+        switch scroller.hitPart {
+        case .decrementPage: model.scroll(backPages: 1)
+        case .incrementPage: model.scroll(backPages: -1)
+        default: model.scroll(toLinesBack: Int(((1 - scroller.doubleValue) * Double(model.screen.historyCount)).rounded()))
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        if event.hasPreciseScrollingDeltas {
+            if event.phase == .began { partLine = 0 }
+            partLine += event.scrollingDeltaY / layoutNow.cell.height
+        } else { // a wheel: at least a line for each click
+            partLine = event.scrollingDeltaY.rounded(.awayFromZero)
+        }
+        let lines = partLine.rounded(.towardZero)
+        partLine -= lines
+        if lines != 0 { model.scroll(back: Int(lines)) }
+    }
+
     // MARK: Drawing
 
     /// Where the cells are, for the view's size and the screen's.
@@ -76,14 +141,14 @@ final class TerminalView: NSView, NSMenuItemValidation {
         let glyphs: [CGGlyph]
 
         init(columns: Int, rows: Int, in size: CGSize, scale: CGFloat) {
-            let margin: CGFloat = 8
+            let margin = CGSize(width: TerminalView.scrollerWidth, height: 8)
             let unit = NSFont.monospacedSystemFont(ofSize: 100, weight: .regular) as CTFont
             var m: [UniChar] = [0x4D], glyph: [CGGlyph] = [0], advance = CGSize.zero
             CTFontGetGlyphsForCharacters(unit, &m, &glyph, 1)
             CTFontGetAdvancesForGlyphs(unit, .horizontal, glyph, &advance, 1)
             let height = CTFontGetAscent(unit) + CTFontGetDescent(unit)
-            let points = max(4, 100 * min((size.width - 2 * margin) / (advance.width * CGFloat(columns)),
-                                          (size.height - 2 * margin) / (height * CGFloat(rows))))
+            let points = max(4, 100 * min((size.width - 2 * margin.width) / (advance.width * CGFloat(columns)),
+                                          (size.height - 2 * margin.height) / (height * CGFloat(rows))))
             // Whole pixels, so that backgrounds meet.
             func whole(_ x: CGFloat) -> CGFloat { max(1, (x * scale).rounded(.down)) / scale }
             font = CTFontCreateCopyWithAttributes(unit, points, nil, nil)
@@ -100,7 +165,8 @@ final class TerminalView: NSView, NSMenuItemValidation {
     private var cachedLayout: (columns: Int, rows: Int, size: CGSize, scale: CGFloat, layout: Layout)?
 
     private var layoutNow: Layout {
-        let (columns, rows) = (model.screen.columns, model.screen.rows)
+        // Lines in the history may be from a wider screen than there is now.
+        let columns = visibleLines.map(\.cells.count).max()!, rows = model.screen.rows
         let scale = window?.backingScaleFactor ?? 2
         if let c = cachedLayout, c.columns == columns, c.rows == rows, c.size == bounds.size, c.scale == scale {
             return c.layout
@@ -112,27 +178,27 @@ final class TerminalView: NSView, NSMenuItemValidation {
 
     override func draw(_ dirty: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let screen = model.screen, layout = layoutNow
-        let colors = screen.palette.map {
-            CGColor(srgbRed: CGFloat($0.red) / 255, green: CGFloat($0.green) / 255, blue: CGFloat($0.blue) / 255, alpha: 1)
+        let screen = model.screen, layout = layoutNow, linesBack = model.linesBack
+        func color(_ c: RGB) -> CGColor {
+            CGColor(srgbRed: CGFloat(c.red) / 255, green: CGFloat(c.green) / 255, blue: CGFloat(c.blue) / 255, alpha: 1)
         }
-        context.setFillColor(colors[Int(screen.border)])
+        context.setFillColor(color(screen.palette[Int(screen.border)]))
         context.fill(bounds)
         context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
 
         let hasFocus = window?.firstResponder === self && window?.isKeyWindow == true && model.isConnected
         let (cursorX, cursorY) = screen.cursor
-        for y in 0..<screen.rows {
-            for x in 0..<screen.columns {
-                let cell = screen[x, y]
+        for (y, line) in visibleLines.enumerated() {
+            let colors = line.palette.map(color)
+            for (x, cell) in line.cells.enumerated() {
                 var (fore, back) = (colors[Int(cell.foreground)], colors[Int(cell.background)])
                 // The cursor is the whole cell with its colours changed over (L158B).
-                let isCursor = screen.cursorIsOn && x == cursorX && y == cursorY
+                let isCursor = screen.cursorIsOn && x == cursorX && y == cursorY + linesBack
                 if isCursor, hasFocus { swap(&fore, &back) }
                 let box = CGRect(x: layout.origin.x + CGFloat(x) * layout.cell.width,
                                  y: layout.origin.y + CGFloat(y) * layout.cell.height,
                                  width: layout.cell.width, height: layout.cell.height)
-                if isSelected(x, y) {
+                if isSelected((x, screen.scrolledOff - linesBack + y)) {
                     fore = NSColor.selectedTextColor.cgColor
                     back = NSColor.selectedTextBackgroundColor.cgColor
                 }
@@ -164,62 +230,105 @@ final class TerminalView: NSView, NSMenuItemValidation {
 
     // MARK: Selecting and copying
 
-    private typealias Span = (start: (x: Int, y: Int), end: (x: Int, y: Int))
-    private var wholeScreen: Span { ((0, 0), (model.screen.columns - 1, model.screen.rows - 1)) }
-
-    /// nil if the screen no longer reaches that far.
-    private func text(of span: Span) -> String? {
-        guard max(span.start.x, span.end.x) < model.screen.columns,
-              max(span.start.y, span.end.y) < model.screen.rows else { return nil }
-        return model.screen.text(from: span.start, to: span.end)
+    /// Nothing if the history no longer reaches back that far.
+    private func text(of span: Span) -> String {
+        let screen = model.screen, end = span.end.line - screen.scrolledOff
+        guard span.start.line - screen.scrolledOff >= -screen.historyCount, end < screen.rows else { return "" }
+        return screen.text(from: (span.start.x, span.start.line - screen.scrolledOff), to: (span.end.x, end))
     }
 
-    private func isSelected(_ x: Int, _ y: Int) -> Bool {
+    /// What is selected from a line on.
+    private func selectedText(from line: Int) -> String {
+        guard let selection, selection.end.line >= line else { return "" }
+        let start: Place = selection.start.line >= line ? selection.start : (0, line)
+        return text(of: (start, selection.end))
+    }
+
+    /// Whether what was selected is still what the selection covers.
+    private var selectionIsThere: Bool {
+        guard let selection else { return true }
+        let screen = model.screen, was = selectedOnScreen
+        guard selection.start.line >= screen.scrolledOff - screen.historyCount else { return false }
+        if selection.end.line >= screen.scrolledOff, (was.columns, was.rows) != (screen.columns, screen.rows) { return false }
+        return selectedText(from: was.from) == was.text
+    }
+
+    private func isSelected(_ at: Place) -> Bool {
         guard let s = selection else { return false }
-        let (a, b) = (s.start.y, s.start.x) <= (s.end.y, s.end.x) ? (s.start, s.end) : (s.end, s.start)
-        return (a.y, a.x) <= (y, x) && (y, x) <= (b.y, b.x)
+        return (s.start.line, s.start.x) <= (at.line, at.x) && (at.line, at.x) <= (s.end.line, s.end.x)
     }
 
-    private func select(_ span: Span?) {
-        selection = span
-        selectedText = span.flatMap(text) ?? ""
+    private func select(_ a: Place, _ b: Place) {
+        selection = (a.line, a.x) <= (b.line, b.x) ? (a, b) : (b, a)
+        let screen = model.screen
+        selectedOnScreen = (screen.scrolledOff, selectedText(from: screen.scrolledOff),
+                            screen.columns, screen.rows)
         needsDisplay = true
     }
 
-    private func cell(at event: NSEvent) -> (x: Int, y: Int) {
-        let p = convert(event.locationInWindow, from: nil), layout = layoutNow
-        return (min(max(0, Int((p.x - layout.origin.x) / layout.cell.width)), model.screen.columns - 1),
-                min(max(0, Int((p.y - layout.origin.y) / layout.cell.height)), model.screen.rows - 1))
+    private func place(at window: NSPoint) -> Place {
+        let p = convert(window, from: nil), layout = layoutNow, screen = model.screen
+        let columns = cachedLayout?.columns ?? screen.columns
+        let y = min(max(0, Int((p.y - layout.origin.y) / layout.cell.height)), screen.rows - 1)
+        return (min(max(0, Int((p.x - layout.origin.x) / layout.cell.width)), columns - 1),
+                screen.scrolledOff - model.linesBack + y)
     }
 
-    private var mouseDownCell = (x: 0, y: 0)
+    private var mouseDownPlace: Place = (0, 0)
+    private var dragTimer: Timer?
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        let at = cell(at: event), last = model.screen.columns - 1
-        mouseDownCell = at
-        switch event.clickCount {
-        case 1: select(nil)
-        case 2: // the word, which in OS-9 is mostly a path
-            guard model.screen[at.x, at.y].code != 0x20 else { return select(nil) }
+        let at = place(at: event.locationInWindow)
+        let cells = model.screen.line(at.line - model.screen.scrolledOff).cells
+        mouseDownPlace = at
+        selection = nil
+        needsDisplay = true
+        if event.clickCount == 2 { // the word, which in OS-9 is mostly a path
+            guard at.x < cells.count, cells[at.x].code != 0x20 else { return }
             var (from, to) = (at.x, at.x)
-            while from > 0, model.screen[from - 1, at.y].code != 0x20 { from -= 1 }
-            while to < last, model.screen[to + 1, at.y].code != 0x20 { to += 1 }
-            select(((from, at.y), (to, at.y)))
-        default: select(((0, at.y), (last, at.y)))
+            while from > 0, cells[from - 1].code != 0x20 { from -= 1 }
+            while to < cells.count - 1, cells[to + 1].code != 0x20 { to += 1 }
+            select((from, at.line), (to, at.line))
+        } else if event.clickCount > 2 {
+            select((0, at.line), (cells.count - 1, at.line))
         }
     }
 
-    override func mouseDragged(with event: NSEvent) { select((mouseDownCell, cell(at: event))) }
+    override func mouseDragged(with event: NSEvent) {
+        drag(to: event.locationInWindow)
+        guard dragTimer == nil else { return }
+        // Held above or below the view, the mouse scrolls it.
+        dragTimer = .scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window else { return }
+                let mouse = window.mouseLocationOutsideOfEventStream, y = self.convert(mouse, from: nil).y
+                guard y < 0 || y > self.bounds.maxY else { return }
+                self.model.scroll(back: y < 0 ? 1 : -1)
+                self.drag(to: mouse)
+            }
+        }
+    }
 
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .iBeam) }
+    private func drag(to point: NSPoint) { select(mouseDownPlace, place(at: point)) }
 
-    override func selectAll(_ sender: Any?) { select(wholeScreen) }
+    override func mouseUp(with event: NSEvent) {
+        dragTimer?.invalidate()
+        dragTimer = nil
+    }
+
+    override func resetCursorRects() { addCursorRect(bounds.insetBy(dx: Self.scrollerWidth, dy: 0), cursor: .iBeam) }
+
+    /// The history as well.
+    override func selectAll(_ sender: Any?) {
+        let screen = model.screen
+        select((0, screen.scrolledOff - screen.historyCount), (screen.columns - 1, screen.scrolledOff + screen.rows - 1))
+    }
 
     @objc func copy(_ sender: Any?) {
-        guard selection != nil else { return NSSound.beep() }
+        guard let selection else { return NSSound.beep() }
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(selectedText, forType: .string)
+        NSPasteboard.general.setString(text(of: selection), forType: .string)
     }
 
     @objc func paste(_ sender: Any?) {

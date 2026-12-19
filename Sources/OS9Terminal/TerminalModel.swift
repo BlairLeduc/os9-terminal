@@ -112,7 +112,32 @@ import SerialLink
 
     func reset() {
         screen.reset()
+        scrollToEnd()
+    }
+
+    // MARK: The history
+
+    /// The number (`Screen.scrolledOff`) of the line at the top of the view, when that is
+    /// not the screen's. It stays there while more comes.
+    private var topLine: Int?
+
+    /// How many lines up from the screen the view is.
+    var linesBack: Int { topLine.map { min(max(0, screen.scrolledOff - $0), screen.historyCount) } ?? 0 }
+
+    func scroll(toLinesBack lines: Int) {
+        let lines = min(max(0, lines), screen.historyCount)
+        topLine = lines == 0 ? nil : screen.scrolledOff - lines
         onScreenChange()
+    }
+    func scroll(back lines: Int) { scroll(toLinesBack: linesBack + lines) }
+    /// A page, less a line to find the place by.
+    func scroll(backPages pages: Int) { scroll(back: pages * (screen.rows - 1)) }
+    func scrollToStart() { scroll(toLinesBack: screen.historyCount) }
+    func scrollToEnd() { scroll(toLinesBack: 0) }
+
+    func clearHistory() {
+        screen.clearHistory()
+        scrollToEnd()
     }
 
     private func received(_ bytes: [UInt8]) {
@@ -134,11 +159,13 @@ import SerialLink
         guard isConnected else { return NSSound.beep() }
         // A signal is meant for what the paste goes to as well.
         if byte == KeyMap.interrupt || byte == KeyMap.quit { cancelPaste() }
+        if linesBack > 0 { scrollToEnd() }
         link.send([byte])
     }
 
     func paste(_ text: String) {
         guard isConnected, paste == nil, var feeder = PasteFeeder(text) else { return NSSound.beep() }
+        if linesBack > 0 { scrollToEnd() }
         let first = feeder.start()
         paste = feeder
         pasteIgnoresEcho = false
