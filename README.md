@@ -5,6 +5,8 @@
 A macOS terminal that understands OS-9 (NitrOS-9 Level 2) display codes, for a shell on the
 serial port (`/t1`) of a PicoCalc running [pico-os9](https://github.com/BlairLeduc/pico-os9). Text only, so far.
 
+See the [cross-platform design and build plan](docs/design.md) for the proposed shared C library and native macOS, Linux and Windows apps.
+
 ## Install
 
 Download the zip from [Releases](https://github.com/BlairLeduc/os9-terminal/releases), open it,
