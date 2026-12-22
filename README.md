@@ -2,17 +2,17 @@
 
 # OS-9 Terminal
 
-A macOS terminal that understands OS-9 (NitrOS-9 Level 2) display codes, for a shell on the
+A terminal for macOS and Raspberry Pi that understands OS-9 (NitrOS-9 Level 2) display codes, for a shell on the
 serial port (`/t1`) of a PicoCalc running [pico-os9](https://github.com/BlairLeduc/pico-os9). Text only, so far.
 
-See the [cross-platform design and build plan](docs/design.md) for the proposed shared C library and native macOS, Linux and Windows apps.
+See the [cross-platform design](docs/design.md) and [verification record](docs/progress.md).
 
-## Install
+## macOS installation
 
 Download the zip from [Releases](https://github.com/BlairLeduc/os9-terminal/releases), open it,
 and drag **OS-9 Terminal** to Applications. It is for Macs with Apple silicon.
 
-## Build and run
+## macOS build and run
 
 The app needs macOS 14 or later. To build it, the Command Line Tools with Swift 6 are enough;
 Xcode is not needed.
@@ -39,6 +39,36 @@ Checked on a PicoCalc on 2026-12-18, at 115200: the shell, `ded`, Ctrl+E, a 13,3
 paste that arrived whole, the cable pulled out and put back, and the PicoCalc switched off and
 on. On 2026-12-19: scrolling back, and copying from the history to paste into a program. Other
 speeds have only been tried on a pseudo-terminal.
+
+## Raspberry Pi build and run
+
+Build on 64-bit Raspberry Pi OS with a graphical desktop. The build and pseudo-terminal
+tests were run on Debian 13 (trixie) arm64. See the [verification record](docs/progress.md)
+for hardware checks still pending.
+
+```sh
+sudo apt install build-essential cmake ninja-build pkg-config libgtk-4-dev libudev-dev
+cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DOS9_BUILD_DESKTOP=ON
+cmake --build build/linux
+ctest --test-dir build/linux --output-on-failure --no-tests=error
+./build/linux/linux/os9-terminal
+```
+
+To build and install a Debian package from that build:
+
+```sh
+(cd build/linux && cpack -G DEB)
+sudo apt install "./build/linux/os9-terminal_$(cat VERSION)_arm64.deb"
+```
+
+Open **OS-9 Terminal** from the application menu. Select the serial port or enter its device
+path, choose 115200 baud, click **Connect**, and press Return after starting the shell on the
+PicoCalc. If a USB device has no unique identity, select it again after unplugging it.
+The app also accepts pseudo-terminal paths.
+
+Use **Ctrl+Shift+C/V** for the clipboard and **Ctrl+Shift+Page Up/Down** or
+**Ctrl+Shift+Home/End** for local scrollback. F6 moves focus to the port field.
+**Help > Terminal Help** lists the Linux controls.
 
 ## Keys
 
@@ -114,11 +144,17 @@ These were started, and not used at length. `tools/os9-sim.sh -- --log FILE` lis
 - `dump` is for binary files: sent raw, as `dmem` does, they are codes like any others.
   **Reset Screen** (⌘R) puts things right.
 
+## Releases
+
+See the [release guide](docs/releasing.md) to build the macOS ZIP and Debian arm64 package from the same revision.
+
 ## The parts
 
 - `Sources/OS9Display`: the parser, the screen, the keys and paste pacing. No UI, no serial.
 - `Sources/SerialLink`: finding, opening and reopening ports, on a thread of its own.
-- `Sources/OS9Terminal`: the app.
+- `Sources/OS9Terminal`: the Mac app.
+- `core`: the portable C11 parser, display, history, keys and paste engine.
+- `linux`: the GTK 4 app, Linux serial adapter and Debian packaging.
 - `Tests/OS9DisplayTests/Recordings`: what NitrOS-9 3.3.0 drew for the same bytes, recorded
   in XRoar by pico-os9's `tools/record-gfx.py`, and copied from there.
 

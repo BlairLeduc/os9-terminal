@@ -1,6 +1,6 @@
 # Verification guide
 
-Run commands from the repository root. The Swift suite exists today. CMake, differential testing and native Linux and Windows suites are planned deliverables. Follow [design section 6](design.md#6-build-and-integrate-by-environment) for prerequisites and configure commands.
+Run commands from the repository root. The Swift suite, portable CTest suite and Linux pseudo-terminal tests are available. Swift/C differential testing and the Windows application suite are planned. Follow [design section 6](design.md#6-build-and-integrate-by-environment) for prerequisites and configure commands.
 
 ## Baseline on Blair's MacBook Pro
 
@@ -33,6 +33,14 @@ ctest --test-dir DIR --output-on-failure --no-tests=error
 | Ubuntu amd64 | build/linux | Separate clean build, dependencies and desktop launch |
 
 On Clang or GCC repeat in a fresh Debug directory with address and undefined-behaviour sanitizers, frame pointers and sanitizer linker flags. Fail on diagnostics. Keep test assertions active in Release. Never count a missing fixture or empty suite as a pass.
+
+The optional Linux GUI smoke test uses a private X display and a temporary configuration.
+Install Python 3, Xvfb, xdotool and xclip to run it. It exercises GTK with a pseudo-terminal
+and requires no PicoCalc.
+
+```sh
+dbus-run-session -- python3 linux/tests/gtk_smoke.py build/linux/linux/os9-terminal
+```
 
 ## Two independent comparisons
 

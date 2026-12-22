@@ -1,0 +1,43 @@
+cmake_minimum_required(VERSION 3.20)
+set(version_file "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${version_file}")
+file(STRINGS "${version_file}" release_version LIMIT_COUNT 1)
+project(OS9Terminal VERSION "${release_version}" LANGUAGES C)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+include(CTest)
+option(OS9_BUILD_DESKTOP "Build the native desktop application" OFF)
+
+if(MSVC)
+    add_compile_options(/W4)
+else()
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+add_library(os9terminal STATIC
+    core/src/terminal.c core/src/parser.c core/src/screen.c
+    core/src/history.c core/src/keys.c core/src/paste.c)
+target_include_directories(os9terminal PUBLIC core/include)
+
+if(BUILD_TESTING)
+    add_executable(os9-core-tests core/tests/test.c)
+    target_link_libraries(os9-core-tests PRIVATE os9terminal)
+    add_test(NAME os9-core COMMAND os9-core-tests "${CMAKE_CURRENT_SOURCE_DIR}/Tests/OS9DisplayTests/Recordings")
+endif()
+
+if(OS9_BUILD_DESKTOP)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_subdirectory(linux)
+        set(CPACK_PACKAGE_NAME os9-terminal)
+        set(CPACK_PACKAGE_CONTACT "Blair Leduc")
+        set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "GTK terminal for NitrOS-9 on the PicoCalc")
+        set(CPACK_DEBIAN_PACKAGE_SECTION comm)
+        set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+        set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+        include(CPack)
+    else()
+        message(FATAL_ERROR "The CMake desktop target currently supports Linux")
+    endif()
+endif()

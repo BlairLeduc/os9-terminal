@@ -49,3 +49,35 @@ jobs:
         run: |
           swift --version
           tools/test.sh --sim
+
+      - name: Build and verify the macOS app bundle
+        run: |
+          tools/make-app.sh
+          test "$(plutil -extract CFBundleShortVersionString raw 'build/OS-9 Terminal.app/Contents/Info.plist')" = "$(cat VERSION)"
+          codesign --verify --strict 'build/OS-9 Terminal.app'
+
+  portable:
+    name: Portable core (${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: cmake -S . -B build/core -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/core --config Release
+      - run: ctest --test-dir build/core -C Release --output-on-failure --no-tests=error
+
+  linux-desktop:
+    name: Linux desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-4-dev libudev-dev
+      - run: cmake -S . -B build/linux -DOS9_BUILD_DESKTOP=ON -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build/linux
+      - run: ctest --test-dir build/linux --output-on-failure --no-tests=error
