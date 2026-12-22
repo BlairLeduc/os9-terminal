@@ -11,7 +11,7 @@ include(GNUInstallDirs)
 install(TARGETS os9-terminal RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES org.os9terminal.Terminal.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES ../assets/AppIcon.png
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/1024x1024/apps
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps
     RENAME org.os9terminal.Terminal.png)
 install(FILES help.txt ../LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
