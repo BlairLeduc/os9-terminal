@@ -4,6 +4,8 @@
 
 Build one portable C11 library for the behaviour of a NitrOS-9 display and keyboard on a PicoCalc's `/t1`. Link the same source into three native applications. Keep the current Mac user experience and use it as the reference during migration. The first release covers text, including text sent in graphics modes. Pixel graphics, a local shell, a VT emulation layer and changes to pico-os9 are outside this release.
 
+Use the [implementation milestones](implementation-plan.md), [C API contract](core-api.md), [verification guide](testing.md) and [progress log](progress.md) alongside this design. See [AGENTS.md](../AGENTS.md) for repository conventions.
+
 ## 1. Where to work
 
 | Work | Required development environment | Build and verify there |
