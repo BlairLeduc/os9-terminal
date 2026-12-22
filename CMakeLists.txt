@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.20)
-project(OS9Terminal VERSION 1.0.0 LANGUAGES C)
+set(version_file "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${version_file}")
+file(STRINGS "${version_file}" release_version LIMIT_COUNT 1)
+project(OS9Terminal VERSION "${release_version}" LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

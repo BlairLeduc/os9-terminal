@@ -58,7 +58,7 @@ To build and install a Debian package from that build:
 
 ```sh
 (cd build/linux && cpack -G DEB)
-sudo apt install ./build/linux/os9-terminal_1.0.0_arm64.deb
+sudo apt install "./build/linux/os9-terminal_$(cat VERSION)_arm64.deb"
 ```
 
 Open **OS-9 Terminal** from the application menu. Select the serial port or enter its device
@@ -143,6 +143,10 @@ These were started, and not used at length. `tools/os9-sim.sh -- --log FILE` lis
   CoCo 3's for 1, 2 and 5-8, as on `/term`.
 - `dump` is for binary files: sent raw, as `dmem` does, they are codes like any others.
   **Reset Screen** (⌘R) puts things right.
+
+## Releases
+
+See the [release guide](docs/releasing.md) to build the macOS ZIP and Debian arm64 package from the same revision.
 
 ## The parts
 

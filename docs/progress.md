@@ -60,7 +60,8 @@ packages were extracted into the worktree for the build.
   extraction and an apt dependency simulation passed. SHA-256 is
   `22fdfed7ace0bac00e75380582ec2b54b1dfbf7159a0bc389f7ba70b9ddcee54`.
 
-No PicoCalc serial device was attached. Hardware discovery, DTR/RTS, cable and power-cycle
+The user reported that the 1.0.0 package checked out after receiving the install command.
+No PicoCalc serial device was attached during the automated checks. Hardware discovery, DTR/RTS, cable and power-cycle
 behaviour, and a real shell and paste remain to be tested. A clean system package install,
 upgrade and removal, interactive high-DPI and selection checks, Swift comparisons, Surface
 and Ubuntu amd64 verification remain pending.
