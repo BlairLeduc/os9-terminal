@@ -50,6 +50,12 @@ jobs:
           swift --version
           tools/test.sh --sim
 
+      - name: Build and verify the macOS app bundle
+        run: |
+          tools/make-app.sh
+          test "$(plutil -extract CFBundleShortVersionString raw 'build/OS-9 Terminal.app/Contents/Info.plist')" = "$(cat VERSION)"
+          codesign --verify --strict 'build/OS-9 Terminal.app'
+
   portable:
     name: Portable core (${{ matrix.os }})
     strategy:

@@ -65,3 +65,12 @@ No PicoCalc serial device was attached during the automated checks. Hardware dis
 behaviour, and a real shell and paste remain to be tested. A clean system package install,
 upgrade and removal, interactive high-DPI and selection checks, Swift comparisons, Surface
 and Ubuntu amd64 verification remain pending.
+
+### 1.1.0 release preparation
+
+On RPi-500Plus, `tools/package-debian.sh` built the arm64 package from
+`585f8f596756fb13dbf8531469a9a4d202498e7a` in a fresh Release directory.
+Both CTest suites passed, and the Debian metadata reported version 1.1.0 and architecture
+arm64. The [release guide](releasing.md) describes building both packages from the
+same merged revision. The ad-hoc macOS app build is checked in CI. The signed and
+notarized ZIP still needs to be built on Blair’s MacBook Pro after merge.
