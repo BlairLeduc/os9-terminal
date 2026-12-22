@@ -1,0 +1,18 @@
+OS-9 Terminal
+
+Select the PicoCalc serial device and connect at 115200 baud. Start a
+dedicated shell on the PicoCalc with shell i=/t1& and press Return in
+the terminal. You can enter a device path directly, including a PTY.
+
+Ctrl+C interrupts and Ctrl+E or Shift+Escape sends Break. Escape sends
+end of file and can end a shell. Ctrl+Shift+C and Ctrl+Shift+V copy and
+paste. Use the scrollbar or Ctrl+Shift+Page Up/Down and
+Ctrl+Shift+Home/End to navigate scrollback. F6 focuses the port field.
+
+Long pastes wait for echo. If the remote program stops echoing, use
+Wait, Cancel Paste or Continue Without Echo. Choose the last option
+only when the receiving program can keep up.
+
+Settings are saved under XDG_CONFIG_HOME/os9-terminal or
+~/.config/os9-terminal. If opening a device is denied, inspect its
+owner, group and session ACL.

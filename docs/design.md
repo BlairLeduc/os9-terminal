@@ -1,6 +1,6 @@
 # OS-9 Terminal for macOS, Linux and Windows
 
-**Status — proposed implementation plan.** The current release is a Swift macOS app. The C interfaces, CMake targets, Linux and Windows applications and packaging steps below are build specifications. Only the existing Mac commands work in the current tree.
+**Status.** The existing macOS app uses Swift. The portable C core and GTK client build with CMake. See the [progress log](progress.md) for Pi verification. The Mac migration and Windows application remain planned.
 
 Build one portable C11 library for the behaviour of a NitrOS-9 display and keyboard on a PicoCalc's `/t1`. Link the same source into three native applications. Keep the current Mac user experience and use it as the reference during migration. The first release covers text, including text sent in graphics modes. Pixel graphics, a local shell, a VT emulation layer and changes to pico-os9 are outside this release.
 

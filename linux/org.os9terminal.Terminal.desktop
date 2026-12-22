@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=OS-9 Terminal
+Comment=Connect to a NitrOS-9 serial terminal
+Exec=os9-terminal
+Icon=org.os9terminal.Terminal
+Terminal=false
+Categories=Utility;TerminalEmulator;
